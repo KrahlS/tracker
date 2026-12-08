@@ -346,7 +346,7 @@ function renderLift() {
   const recent = done.filter(x => x.date > C.addDays(t, -28));
   const hitTot = recent.reduce((a, x) => { const [h, n] = C.setsHit(x); return [a[0] + h, a[1] + n]; }, [0, 0]);
   let wkStreak = 0;
-  for (let m = C.addDays(mon, thisWeek >= 4 ? 0 : -7); ; m = C.addDays(m, -7)) { if (done.filter(x => x.date >= m && x.date <= C.addDays(m, 6)).length >= 4) wkStreak++; else break; }
+  for (let m = C.addDays(mon, thisWeek >= ROTATION.length ? 0 : -7); ; m = C.addDays(m, -7)) { if (done.filter(x => x.date >= m && x.date <= C.addDays(m, 6)).length >= ROTATION.length) wkStreak++; else break; }
   const bw = C.avg7(t) || C.settings().startWeight;
   const prs = recent.filter(isPR).length;
   const rel = MAIN_LIFTS.map(([id, name]) => { const b = C.bestE1rm(id); return `<tr><td>${name}</td><td class="num">${b ? fmt(b, 0) : '—'}</td><td class="num">${b ? fmt(b / bw, 2) + '×' : '—'}</td></tr>`; }).join('');
@@ -374,7 +374,7 @@ function renderLift() {
       <h2>Lifting metrics</h2>
       <div class="grid three" style="gap:16px">
         <div class="row" style="gap:24px;align-items:flex-start">
-          <div><div class="big">${thisWeek}<small>/ 4</small></div><div class="tiny">sessions this week</div></div>
+          <div><div class="big">${thisWeek}<small>/ ${ROTATION.length}</small></div><div class="tiny">sessions this week</div></div>
           <div><div class="big">${wkStreak}</div><div class="tiny">full-week streak</div></div>
         </div>
         <div class="row" style="gap:24px;align-items:flex-start">

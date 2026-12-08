@@ -2,7 +2,8 @@
 
 // Exercise: reps = target reps per set, sets = number of sets,
 // start = starting weight in lb (0 = bodyweight / empty machine), inc = progression step.
-export const PROGRAM = {
+// Old 4-day powerbuilding split (Oct-Dec 2026). Kept so sessions logged on it still show in history.
+const LEGACY_PROGRAM = {
   L1: {
     name: 'Lower 1', focus: 'Squat focus', ex: [
       { id: 'squat', name: 'Back Squat', reps: 4, sets: 4, rpe: 8, main: true, start: 130, inc: 5 },
@@ -47,7 +48,41 @@ export const PROGRAM = {
     ],
   },
 };
-export const ROTATION = ['L1', 'U1', 'L2', 'U2'];
+// Current program: 3 full-body days a week (since 2026-12-08, MCAT season), e.g. Mon/Wed/Fri.
+// Exercise ids are the same as the old split's, so weights and progression carry over.
+// Each of the four main lifts gets one heavy day a week; about 5 exercises, ~60 min a session.
+export const PROGRAM = {
+  A: {
+    name: 'Full Body A', focus: 'Squat + Bench', ex: [
+      { id: 'squat', name: 'Back Squat', reps: 4, sets: 4, rpe: 8, main: true, start: 130, inc: 5 },
+      { id: 'bench', name: 'Bench Press', reps: 4, sets: 4, rpe: 8, main: true, start: 135, inc: 5 },
+      { id: 'csrow', name: 'Chest-Supported Row', reps: 12, sets: 3, start: 55, inc: 5, note: 'seat 1.5, chest 4, lower handles' },
+      { id: 'legcurl', name: 'Leg Curl', reps: 12, sets: 3, start: 50, inc: 5 },
+      { id: 'lat1', name: 'Lateral Raise', reps: 15, sets: 3, start: 12.5, inc: 2.5 },
+    ],
+  },
+  B: {
+    name: 'Full Body B', focus: 'Deadlift + Press', ex: [
+      { id: 'deadlift', name: 'Deadlift', reps: 3, sets: 3, rpe: 8, main: true, start: 135, inc: 10 },
+      { id: 'ohp', name: 'Overhead Press', reps: 5, sets: 4, rpe: 8, main: true, start: 90, inc: 5 },
+      { id: 'wpullup', name: 'Weighted Pull-Up', reps: 6, sets: 3, start: 65, inc: 5, note: 'added weight' },
+      { id: 'bss', name: 'Bulgarian Split Squat', reps: 10, sets: 3, perLeg: true, start: 0, inc: 5 },
+      { id: 'curl2', name: 'Incline DB Curl', reps: 12, sets: 3, start: 15, inc: 2.5 },
+    ],
+  },
+  C: {
+    name: 'Full Body C', focus: 'Volume day', ex: [
+      { id: 'frontsq', name: 'Front Squat or Hack Squat', reps: 8, sets: 3, start: 0, inc: 5 },
+      { id: 'inclinemach', name: 'Incline Machine Press', reps: 10, sets: 3, start: 5, inc: 5, note: 'seat 13, IC 5' },
+      { id: 'pulldown', name: 'Lat Pulldown', reps: 12, sets: 3, start: 85, inc: 5 },
+      { id: 'hipthrust', name: 'Hip Thrust', reps: 10, sets: 3, start: 95, inc: 10 },
+      { id: 'ohtri', name: 'Overhead Triceps Extension', reps: 12, sets: 3, start: 15, inc: 2.5 },
+    ],
+  },
+};
+export const ROTATION = ['A', 'B', 'C'];
+// Old days stay readable for logged history, but are not in the rotation.
+for (const [k, v] of Object.entries(LEGACY_PROGRAM)) PROGRAM[k] = { ...v, legacy: true };
 export const MAIN_LIFTS = [['squat', 'Squat'], ['bench', 'Bench'], ['deadlift', 'Deadlift'], ['ohp', 'OHP']];
 export const DELOAD_WEEKS = [8, 16, 24, 32, 40, 48];
 
