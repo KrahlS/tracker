@@ -87,15 +87,15 @@ export const MAIN_LIFTS = [['squat', 'Squat'], ['bench', 'Bench'], ['deadlift', 
 export const DELOAD_WEEKS = [8, 16, 24, 32, 40, 48];
 
 // Daily cut meal plan (2026-12-08): shake, tikka bowl, Fage cup, tikka bowl part 2 = ~1,720 kcal,
-// 173 g protein, 191 g carbs, 29 g fat. Almonds and veg are the optional extras.
+// 173 g protein, 191 g carbs, 29 g fat. Olive oil and veg are the optional extras (no nuts: almond allergy).
 export const DIET_MEALS = [
   { name: 'Shake', kcal: 260, protein: 39 },
   { name: 'Tikka bowl', kcal: 660, protein: 59 },
   { name: 'Fage + blueberries', kcal: 140, protein: 15 },
-  { name: 'Almonds ½ oz', kcal: 80, protein: 3 },
+  { name: 'Olive oil 2 tsp', kcal: 80, protein: 0 },
   { name: 'Veg cup', kcal: 30, protein: 3 },
 ];
-export const DIET_PLAN_VERSION = 2;
+export const DIET_PLAN_VERSION = 3;
 
 export const DEFAULT_SETTINGS = {
   programStart: '2026-10-19', // diet phases (cut / reverse / bulk) count from here
