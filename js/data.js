@@ -86,24 +86,38 @@ for (const [k, v] of Object.entries(LEGACY_PROGRAM)) PROGRAM[k] = { ...v, legacy
 export const MAIN_LIFTS = [['squat', 'Squat'], ['bench', 'Bench'], ['deadlift', 'Deadlift'], ['ohp', 'OHP']];
 export const DELOAD_WEEKS = [8, 16, 24, 32, 40, 48];
 
+// Daily cut meal plan (2026-12-08): shake, tikka bowl, Fage cup, tikka bowl part 2 = ~1,720 kcal,
+// 173 g protein, 191 g carbs, 29 g fat. Almonds and veg are the optional extras.
+export const DIET_MEALS = [
+  { name: 'Shake', kcal: 260, protein: 39 },
+  { name: 'Tikka bowl', kcal: 660, protein: 59 },
+  { name: 'Fage + blueberries', kcal: 140, protein: 15 },
+  { name: 'Almonds ½ oz', kcal: 80, protein: 3 },
+  { name: 'Veg cup', kcal: 30, protein: 3 },
+];
+export const DIET_PLAN_VERSION = 2;
+
 export const DEFAULT_SETTINGS = {
   programStart: '2026-10-19', // diet phases (cut / reverse / bulk) count from here
   liftStart: '2026-12-07', // lifting week 1 (restarted for the 3-day plan); deload weeks count from here
   startWeight: 203.8,
-  cutGoal: 180,
-  cutWeeks: 18,
-  reverseWeeks: 4,
+  // Cut until abs are visible or ~12% body fat (re-planned 2026-12-08 at 189 lb, ~20% from photos).
+  cutFrom: { date: '2026-12-08', weight: 189 },
+  cutTo: 165, // Scott's stop weight (2026-12-08); est. 12% body fat is ~172 (189 x 0.80 lean / 0.88)
+  cutRate: 1.5, // planned lb/wk; the app flags losing faster than 1% of bodyweight a week
+  cutEnded: null, // date you marked abs visible / ended the cut
+  bfEst: { date: '2026-12-08', weight: 189, pct: 20 },
+  bfGoal: 12,
+  cutOld: { kcal: 2400, protein: 180 }, // cut targets before 2026-12-08
+  reverseWeeks: 6,
   reverseRebound: 4,
   bulkRate: 0.4,
   phases: {
-    cut: { kcal: 2400, protein: 180 },
+    cut: { kcal: 1800, protein: 170 }, // meal plan is ~1,720 kcal / 173 g
     reverse: { kcal: 2900, protein: 180 },
     bulk: { kcal: 3200, protein: 180 },
   },
-  meals: [
-    { name: 'Beef bowl', kcal: 868, protein: 46 },
-    { name: 'Protein shake', kcal: 772, protein: 98 },
-  ],
+  meals: DIET_MEALS,
   theme: 'dark',
 };
 

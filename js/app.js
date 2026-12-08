@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import * as C from './calc.js';
-import { PROGRAM, ROTATION, MAIN_LIFTS, QUOTES, SEED_WEIGHTS, DEFAULT_SETTINGS } from './data.js';
+import { PROGRAM, ROTATION, MAIN_LIFTS, QUOTES, SEED_WEIGHTS, DEFAULT_SETTINGS, DIET_MEALS, DIET_PLAN_VERSION } from './data.js';
 import { renderIcon, ICON_NAMES } from './icons.js';
 import { renderPlan, handlePlan, todaysBlocks, todaysEvents, planSettings, clock as clk } from './planner.js';
 
@@ -10,11 +10,42 @@ const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null
 const fmt = (n, d = 1) => n == null ? '—' : (Math.round(n * 10 ** d) / 10 ** d).toString();
 const CHECK = '<svg><use href="#i-check"/></svg>';
 
-const ui = { view: 'today', date: C.today(), liftDay: null, liftDate: C.today(), repEdit: {}, pendingRender: false };
+const ui = { view: 'today', date: C.today(), liftDay: null, liftDate: C.today(), repEdit: {}, pendingRender: false, cutConfirm: false, photoDate: null, photoA: null, photoB: null };
 
 // ---------- seed starter data from the old spreadsheet ----------
 function seedAll() {
   for (const [d, w] of SEED_WEIGHTS) store.seed('day:' + d, { weight: w });
+}
+// One-time switch to the Dec 8 meal plan: cut targets and quick-add meals move to the new
+// plan; everything else you set stays. Old cut-length settings are dropped (the cut now ends
+// at the goal weight or when you mark abs visible).
+function migrateDiet() {
+  // wait for the server copy so a fresh device never overwrites your synced settings
+  if (!['synced', 'local'].includes(store.sync().state)) return;
+  const cur = store.get('settings', {});
+  if ((cur.dietPlan || 0) >= DIET_PLAN_VERSION) return;
+  const s = structuredClone(cur);
+  s.phases = { ...(s.phases || {}), cut: { ...DEFAULT_SETTINGS.phases.cut } };
+  if (s.phases.reverse == null) delete s.phases.reverse;
+  s.meals = structuredClone(DIET_MEALS);
+  delete s.cutGoal; delete s.cutWeeks; delete s.reverseWeeks;
+  s.dietPlan = DIET_PLAN_VERSION;
+  store.set('settings', s);
+}
+
+// ---------- progress photos ----------
+// Shrunk to 600px wide JPEGs (~50 KB) and kept in your synced data under photo:<date>:<view>,
+// so they sync to your account only and never touch the public repo.
+const PHOTO_VIEWS = [['front', 'Front'], ['side', 'Side'], ['back', 'Back']];
+function photoDates() { return [...new Set(store.keys('photo:').map(k => k.split(':')[1]))].sort(); }
+async function shrinkPhoto(file, maxW = 600) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const k = Math.min(1, maxW / bmp.width);
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  return c.toDataURL('image/jpeg', 0.6);
 }
 
 // ---------- toast ----------
@@ -434,15 +465,59 @@ function renderBody() {
   const kcalPts = [], protPts = [];
   for (let i = 13; i >= 0; i--) { const d = C.addDays(t, -i), x = C.dayDoc(d); if (x.kcal != null) kcalPts.push([dayNum(d), x.kcal]); if (x.protein != null) protPts.push([dayNum(d), x.protein]); }
 
-  const cutEnd = C.addDays(s.programStart, s.cutWeeks * 7 - 1), revEnd = C.addDays(cutEnd, s.reverseWeeks * 7);
-  const bulkEnd = C.addDays(s.programStart, 52 * 7 - 1);
+  const cp = C.cutPlan(s);
+  const cutEnd = C.addDays(cp.end, -1), revEnd = C.addDays(cp.end, s.reverseWeeks * 7 - 1);
+  const bulkEnd = C.addDays(revEnd, 26 * 7);
   const pNow = C.phaseInfo(t, s);
   // trend metrics
   const rate = C.weightRate(t, 21, ws);
-  const planRate = pNow.phase === 'cut' ? -(s.startWeight - s.cutGoal) / s.cutWeeks : pNow.phase === 'bulk' ? s.bulkRate : s.reverseRebound / s.reverseWeeks;
+  const planRate = pNow.phase === 'cut' ? -s.cutRate : pNow.phase === 'bulk' ? s.bulkRate : s.reverseRebound / s.reverseWeeks;
   const a7now = C.avg7(t, ws);
   const lost = a7now != null ? a7now - s.startWeight : null;
-  const eta = rate && rate < -0.05 && a7now > s.cutGoal ? C.addDays(t, Math.round((a7now - s.cutGoal) / -rate * 7)) : null;
+  const eta = rate && rate < -0.05 && a7now > s.cutTo ? C.addDays(t, Math.round((a7now - s.cutTo) / -rate * 7)) : null;
+  const tooFast = pNow.phase === 'cut' && rate != null && a7now != null && -rate > a7now * 0.01;
+  const bfNow = C.bodyFat(a7now ?? s.bfEst?.weight, s), bf12 = C.goalFromBf(s);
+  const atGoal = pNow.phase === 'cut' && a7now != null && a7now <= s.cutTo;
+  const md = d => C.fmtDate(d, { month: 'short', day: 'numeric' });
+  const cutCard = `
+    <div class="card">
+      <h2>End of cut <span class="right">${cp.ended ? 'ended ' + md(cp.end) : 'abs or ' + s.cutTo + ' lb'}</span></h2>
+      ${cp.ended ? `
+        <p class="small">Cut ended ${md(cp.end)} at about ${fmt(cp.endW)} lb. Reverse diet runs to ${md(revEnd)}, then lean bulk.</p>
+        <div class="row" style="margin-top:10px"><button class="btn sm ghost" data-act="cutundo">Undo, keep cutting</button></div>` : `
+        ${atGoal ? `<div class="banner">7-day average is at ${s.cutTo} lb. Check your photos, then end the cut.</div>` : ''}
+        <div class="row" style="gap:24px;align-items:flex-start">
+          <div><div class="big">${bfNow == null ? '—' : '~' + fmt(bfNow, 0)}<small>%</small></div><div class="tiny">body fat, rough est.</div></div>
+          <div><div class="big">${s.cutTo}<small>lb</small></div><div class="tiny">stop weight</div></div>
+          <div><div class="big" style="font-size:24px">${md(cp.projected)}</div><div class="tiny">at ${s.cutRate} lb/wk</div></div>
+        </div>
+        <p class="small muted" style="margin-top:10px">Cut until abs are visible or you reach ${s.cutTo} lb, whichever comes first. ${bf12 ? `From the ${md(s.bfEst.date)} photos (~${s.bfEst.pct}% at ${s.bfEst.weight} lb), ${s.bfGoal}% is roughly ${fmt(bf12, 0)} lb. ` : ''}Take front and side photos every Sunday in the same light; that beats the scale for this.</p>
+        <div class="row" style="margin-top:10px"><button class="btn ${atGoal ? 'solid' : ''}" data-act="cutend">${ui.cutConfirm ? 'Tap again to end the cut today' : 'Abs visible: end cut'}</button></div>`}
+    </div>`;
+
+  // photos
+  const pd = photoDates();
+  const latest = pd.at(-1), first = pd[0];
+  const pdate = ui.photoDate || t;
+  const shot = (d, v) => { const src = store.get(`photo:${d}:${v}`); return src ? `<figure class="ph"><img src="${src}" alt="${v} ${d}" loading="lazy"><figcaption>${md(d)} · ${v}</figcaption></figure>` : ''; };
+  const cmpA = ui.photoA || first, cmpB = ui.photoB || latest;
+  const photoCard = `
+    <div class="card span2">
+      <h2>Progress photos <span class="right">${pd.length ? pd.length + ' day' + (pd.length === 1 ? '' : 's') : 'none yet'}</span></h2>
+      <div class="row" style="flex-wrap:wrap;gap:8px">
+        <input type="date" value="${pdate}" data-act="photodate" style="font-size:14px">
+        ${PHOTO_VIEWS.map(([v, l]) => `<label class="btn sm ${store.get(`photo:${pdate}:${v}`) ? '' : 'ghost'}">${store.get(`photo:${pdate}:${v}`) ? 'Replace' : 'Add'} ${l}<input type="file" accept="image/*" data-act="photo" data-view="${v}" hidden></label>`).join('')}
+      </div>
+      ${pd.length ? `
+        ${pd.length > 1 ? `<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><span class="tiny">Compare</span>
+          <select data-act="photoA">${pd.map(d => `<option ${d === cmpA ? 'selected' : ''} value="${d}">${md(d)}</option>`).join('')}</select>
+          <span class="tiny">vs</span>
+          <select data-act="photoB">${pd.map(d => `<option ${d === cmpB ? 'selected' : ''} value="${d}">${md(d)}</option>`).join('')}</select></div>` : ''}
+        <div class="phrow ${cmpA === cmpB ? '' : 'pair'}">${PHOTO_VIEWS.map(([v]) => shot(cmpA, v) + (cmpA === cmpB ? '' : shot(cmpB, v))).join('')}</div>
+        ${PHOTO_VIEWS.some(([v]) => store.get(`photo:${pdate}:${v}`)) ? `<div class="row" style="margin-top:8px;gap:8px">${PHOTO_VIEWS.filter(([v]) => store.get(`photo:${pdate}:${v}`)).map(([v, l]) => `<button class="btn sm ghost" data-act="photodel" data-view="${v}">Delete ${md(pdate)} ${l.toLowerCase()}</button>`).join('')}</div>` : ''}`
+      : '<p class="small muted" style="margin-top:10px">Add your Dec 8 front and side shots as the starting set.</p>'}
+      <p class="tiny" style="margin-top:10px">Photos are shrunk and saved to your signed-in account only.</p>
+    </div>`;
   let k7 = 0, p7 = 0, n7 = 0, adh7 = 0;
   for (let i = 0; i < 7; i++) { const d = C.addDays(t, -i), x = C.dayDoc(d), pp = C.phaseInfo(d, s); if (x.kcal == null) continue; n7++; k7 += x.kcal; p7 += x.protein || 0; adh7 += x.kcal <= pp.kcal && (x.protein || 0) >= pp.protein; }
   const dietStreak = C.streak(t, d => { const x = C.dayDoc(d), pp = C.phaseInfo(d, s); return x.kcal != null && x.kcal <= pp.kcal && (x.protein || 0) >= pp.protein; });
@@ -464,7 +539,7 @@ function renderBody() {
         </div>
         <div class="row" style="gap:24px;align-items:flex-start">
           <div><div class="big">${lost == null ? '—' : (lost > 0 ? '+' : '') + fmt(lost)}<small>lb</small></div><div class="tiny">change since ${C.fmtDate(s.programStart, { month: 'short', day: 'numeric' })}</div></div>
-          <div><div class="big" style="font-size:24px">${eta ? C.fmtDate(eta, { month: 'short', day: 'numeric' }) : '—'}</div><div class="tiny">${s.cutGoal} lb at this rate</div></div>
+          <div><div class="big" style="font-size:24px">${eta ? C.fmtDate(eta, { month: 'short', day: 'numeric' }) : '—'}</div><div class="tiny">${s.cutTo} lb at this rate</div></div>
         </div>
         <div class="row" style="gap:24px;align-items:flex-start">
           <div><div class="big">${n7 ? Math.round(k7 / n7) : '—'}</div><div class="tiny">avg kcal · 7d</div></div>
@@ -472,7 +547,7 @@ function renderBody() {
           <div><div class="big">${n7 ? adh7 + '/' + n7 : '—'}</div><div class="tiny">diet days hit</div></div>
         </div>
       </div>
-      <p class="tiny" style="margin-top:12px">Streaks: ${dietStreak} day${dietStreak === 1 ? '' : 's'} on diet · ${weighStreak} day${weighStreak === 1 ? '' : 's'} weighed in.${rate == null ? ' Loss rate needs 4 weigh-ins in 3 weeks.' : rate > planRate + 0.5 && pNow.phase === 'cut' ? ' Losing slower than plan. Two weeks like this means cut 150–200 kcal.' : ''}</p>
+      <p class="tiny" style="margin-top:12px">Streaks: ${dietStreak} day${dietStreak === 1 ? '' : 's'} on diet · ${weighStreak} day${weighStreak === 1 ? '' : 's'} weighed in.${rate == null ? ' Loss rate needs 4 weigh-ins in 3 weeks.' : tooFast ? ' Losing more than 1% of bodyweight a week. Two weeks like this means add 150–200 kcal (carbs) to keep muscle.' : rate > planRate + 0.5 && pNow.phase === 'cut' ? ' Losing slower than plan. Two weeks like this means cut 150–200 kcal.' : ''}</p>
     </div>
     <div class="card">
       <h2>Weekly check</h2>
@@ -483,17 +558,19 @@ function renderBody() {
       <h2>Phases</h2>
       <table class="tbl">
         <tr><th>Phase</th><th>Dates</th><th class="num">kcal</th><th class="num">Protein</th></tr>
-        <tr class="${pNow.phase === 'cut' ? 'next' : ''}"><td>Cut</td><td>${C.fmtDate(s.programStart, { month: 'short', day: 'numeric' })} – ${C.fmtDate(cutEnd, { month: 'short', day: 'numeric' })}</td><td class="num">${s.phases.cut.kcal}</td><td class="num">${s.phases.cut.protein}</td></tr>
+        <tr class="${pNow.phase === 'cut' ? 'next' : ''}"><td>Cut</td><td>${md(s.programStart)} – ${cp.ended ? md(cutEnd) : 'abs or ' + s.cutTo + ' lb (~' + md(cp.projected) + ')'}</td><td class="num">${s.phases.cut.kcal}</td><td class="num">${s.phases.cut.protein}</td></tr>
         <tr class="${pNow.phase === 'reverse' ? 'next' : ''}"><td>Reverse</td><td>to ${C.fmtDate(revEnd, { month: 'short', day: 'numeric' })}</td><td class="num">→${s.phases.reverse.kcal}</td><td class="num">${s.phases.reverse.protein}</td></tr>
         <tr class="${pNow.phase === 'bulk' ? 'next' : ''}"><td>Lean bulk</td><td>to ${C.fmtDate(bulkEnd, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="num">${s.phases.bulk.kcal}</td><td class="num">${s.phases.bulk.protein}</td></tr>
       </table>
-      <p class="small muted" style="margin-top:10px">${s.startWeight} → ${s.cutGoal} lb over ${s.cutWeeks} weeks (${fmt((s.startWeight - s.cutGoal) / s.cutWeeks, 2)} lb/wk). If sleep or training falls apart, hold maintenance and extend the cut.</p>
+      <p class="small muted" style="margin-top:10px">Re-planned ${md(cp.from.date)} at ${cp.from.weight} lb: ${s.phases.cut.kcal} kcal cap (meal plan ~1,720) and ${s.phases.cut.protein} g protein, ${s.cutRate} lb/wk on the plan line. Reverse ramps to ${s.phases.reverse.kcal} over ${s.reverseWeeks} weeks. If sleep or training falls apart, hold maintenance and extend the cut.</p>
     </div>
+    ${cutCard}
     <div class="card span2">
       <h2>Diet, last 14 days <span class="right">${logged ? `kcal ${hitK}/${logged} · protein ${hitP}/${logged}` : ''}</span></h2>
       ${kcalPts.length > 1 ? `<div class="grid two"><div><div class="tiny">Calories vs ${pNow.kcal}</div>${chart({ series: [{ pts: kcalPts.map(p => [p[0], pNow.kcal]), cls: 'ln2' }, { pts: kcalPts, dots: 'solid' }], h: 140, xFmt: dayLabel })}</div><div><div class="tiny">Protein vs ${pNow.protein}</div>${chart({ series: [{ pts: protPts.map(p => [p[0], pNow.protein]), cls: 'ln2' }, { pts: protPts, dots: 'solid' }], h: 140, xFmt: dayLabel })}</div></div>` : ''}
-      ${diet ? `<div class="scroll-x"><table class="tbl"><tr><th>Day</th><th class="num">kcal</th><th class="num">Protein</th><th></th><th></th></tr>${diet}</table></div>` : '<p class="muted small">Log calories and protein on the Gym Today tab.</p>'}
+      ${diet ? `<div class="scroll-x"><table class="tbl"><tr><th>Day</th><th class="num">kcal</th><th class="num">Protein</th><th></th><th></th></tr>${diet}</table></div>` : '<p class="muted small">Log calories and protein on the Today tab.</p>'}
     </div>
+    ${photoCard}
   </div>`;
 }
 
@@ -530,13 +607,17 @@ function renderSettings() {
         <label class="field"><label>Diet start (week 1)</label><input type="date" value="${s.programStart}" data-set="programStart"></label>
         <label class="field"><label>Lifting week 1</label><input type="date" value="${s.liftStart}" data-set="liftStart"></label>
         <label class="field"><label>Start weight</label><input type="number" step="0.1" value="${s.startWeight}" data-set="startWeight"></label>
-        <label class="field"><label>Cut goal</label><input type="number" step="0.1" value="${s.cutGoal}" data-set="cutGoal"></label>
-        <label class="field"><label>Cut weeks</label><input type="number" value="${s.cutWeeks}" data-set="cutWeeks"></label>
+        <label class="field"><label>Stop weight</label><input type="number" step="0.1" value="${s.cutTo}" data-set="cutTo"></label>
+        <label class="field"><label>Plan rate (lb/wk)</label><input type="number" step="0.1" value="${s.cutRate}" data-set="cutRate"></label>
+        <label class="field"><label>Re-planned on</label><input type="date" value="${s.cutFrom.date}" data-set="cutFrom.date"></label>
+        <label class="field"><label>Weight then</label><input type="number" step="0.1" value="${s.cutFrom.weight}" data-set="cutFrom.weight"></label>
+        <label class="field"><label>Body fat est. %</label><input type="number" step="1" value="${s.bfEst.pct}" data-set="bfEst.pct"></label>
+        <label class="field"><label>Reverse weeks</label><input type="number" value="${s.reverseWeeks}" data-set="reverseWeeks"></label>
       </div>
       <hr>
       <h2>Diet targets</h2>
       <table class="tbl"><tr><th>Phase</th><th class="num">kcal</th><th class="num">Protein g</th></tr>${ph('cut')}${ph('reverse')}${ph('bulk')}</table>
-      <p class="tiny" style="margin-top:8px">Reverse ramps from the cut number to this one.</p>
+      <p class="tiny" style="margin-top:8px">The cut runs until you tap "Abs visible" on the Weight tab or reach the stop weight. Reverse ramps from the cut number to its own.</p>
     </div>
     <div class="card">
       <h2>Quick-add meals</h2>
@@ -563,7 +644,8 @@ function setPath(obj, path, val) {
 function saveSetting(path, val) {
   const cur = store.get('settings', {});
   const s = structuredClone(cur);
-  if (path.startsWith('phases.')) s.phases = { ...DEFAULT_SETTINGS.phases, ...(s.phases || {}) };
+  const top = path.split('.')[0];
+  if (path.includes('.') && DEFAULT_SETTINGS[top] && typeof DEFAULT_SETTINGS[top] === 'object') s[top] = { ...DEFAULT_SETTINGS[top], ...(s[top] || {}) };
   setPath(s, path, val);
   store.set('settings', s);
 }
@@ -622,6 +704,11 @@ document.addEventListener('click', async e => {
       const blob = new Blob([JSON.stringify(store.allDocs(), null, 1)], { type: 'application/json' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `forge-backup-${C.today()}.json`; a.click(); break;
     }
+    case 'cutend':
+      if (!ui.cutConfirm) { ui.cutConfirm = true; render(); setTimeout(() => { if (ui.cutConfirm) { ui.cutConfirm = false; render(); } }, 5000); break; }
+      ui.cutConfirm = false; saveSetting('cutEnded', C.today()); toast('Cut done. Reverse diet starts today.'); break;
+    case 'cutundo': saveSetting('cutEnded', null); toast('Back to the cut'); break;
+    case 'photodel': store.remove(`photo:${ui.photoDate || C.today()}:${el.dataset.view}`); break;
     case 'google': try { await store.signInGoogle(); } catch (err) { toast(err.code || err.message); } break;
     case 'signout': await store.signOut(); break;
     default: handlePlan(act, el, { toast, render });
@@ -644,6 +731,13 @@ document.addEventListener('change', e => {
   } else if (el.dataset.exw) {
     const ew = C.exWeights(); const v = num(el.value);
     if (v != null) { ew[el.dataset.exw] = v; store.set('exweights', ew); }
+  } else if (el.dataset.act === 'photo') {
+    const f = el.files[0], d = ui.photoDate || C.today(), v = el.dataset.view; if (!f) return;
+    shrinkPhoto(f).then(src => { store.set(`photo:${d}:${v}`, src); toast('Photo saved'); }).catch(() => toast('Could not read that photo'));
+  } else if (el.dataset.act === 'photodate') {
+    ui.photoDate = el.value || null; render();
+  } else if (el.dataset.act === 'photoA' || el.dataset.act === 'photoB') {
+    ui[el.dataset.act] = el.value; render();
   } else if (el.dataset.act === 'liftdate') {
     if (el.value) { ui.liftDate = el.value; ui.liftDay = null; }
   } else if (el.dataset.act === 'import') {
@@ -660,7 +754,7 @@ document.addEventListener('change', e => {
 document.addEventListener('focusout', () => setTimeout(() => { if (ui.pendingRender) render(); }, 0));
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('main input:not([type=date])')) e.target.blur(); });
 
-store.onChange(() => render());
+store.onChange(() => { migrateDiet(); render(); });
 let rsz; window.addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(render, 200); });
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); const w = OLD_VIEWS[v] || v; if (RENDER[w] && (w !== ui.view || w !== v)) go(w); });
 // roll over to the new day if the app stays open past midnight
@@ -669,6 +763,7 @@ setInterval(() => { const t = C.today(); if (t !== lastDay) { if (ui.date === la
 
 await store.initSync();
 seedAll();
+migrateDiet();
 // open the view in the link if there is one, otherwise Today
 const start = location.hash.slice(1);
 go(RENDER[OLD_VIEWS[start] || start] ? start : 'today');

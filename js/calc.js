@@ -22,24 +22,55 @@ export function patchDay(date, patch) { store.set('day:' + date, { ...dayDoc(dat
 // ---- phases ----
 export function programWeek(date, s = settings()) { return Math.floor(diffDays(date, s.programStart) / 7) + 1; }
 export function liftWeek(date, s = settings()) { return Math.floor(diffDays(date, s.liftStart || s.programStart) / 7) + 1; }
-export function phaseInfo(date, s = settings()) {
+// The cut has no fixed length: it runs until you mark abs visible (cutEnded) or the 7-day
+// average reaches the goal weight and you end it. The plan line is linear from the start to
+// the re-plan point (cutFrom), then drops cutRate lb/wk to the goal. Until the cut is ended,
+// reverse and bulk are projected from the date the plan line reaches the goal.
+let cpMemo = null;
+store.onChange(() => { cpMemo = null; });
+export function cutPlan(s = settings()) {
+  const key = JSON.stringify([s.cutFrom, s.cutTo, s.cutRate, s.cutEnded, s.programStart, s.startWeight, today()]);
+  if (cpMemo && cpMemo.key === key) return cpMemo.v;
+  const v = cutPlanRaw(s);
+  cpMemo = { key, v };
+  return v;
+}
+function cutPlanRaw(s) {
+  const from = s.cutFrom || { date: s.programStart, weight: s.startWeight };
+  const weeks = Math.max(0, (from.weight - s.cutTo) / s.cutRate);
+  const projected = addDays(from.date, Math.ceil(weeks * 7));
+  const t = today();
+  const end = s.cutEnded || (projected > t ? projected : addDays(t, 1));
+  const endW = s.cutEnded ? (avg7(addDays(s.cutEnded, -1)) ?? s.cutTo) : s.cutTo;
+  return { from, projected, end, endW, ended: !!s.cutEnded };
+}
+function cutTarget(date, s, cp) {
+  const { from } = cp;
+  if (date <= from.date) {
+    const span = diffDays(from.date, s.programStart) || 1;
+    return s.startWeight + (from.weight - s.startWeight) * Math.max(0, diffDays(date, s.programStart)) / span;
+  }
+  return Math.max(s.cutTo, from.weight - s.cutRate * diffDays(date, from.date) / 7);
+}
+export function phaseInfo(date, s = settings(), cp = cutPlan(s)) {
   const wk = programWeek(date, s);
-  const cutEnd = s.cutWeeks, revEnd = s.cutWeeks + s.reverseWeeks;
-  const weekFrac = diffDays(date, s.programStart) / 7;
+  const sinceEnd = diffDays(date, cp.end); // >= 0 once the cut is over
+  const endW = cp.endW;
   let phase, target, kcal, protein;
-  if (wk <= cutEnd) {
+  if (sinceEnd < 0) {
     phase = 'cut';
-    target = s.startWeight - (s.startWeight - s.cutGoal) * Math.min(1, Math.max(0, weekFrac) / s.cutWeeks);
-    ({ kcal, protein } = s.phases.cut);
-  } else if (wk <= revEnd) {
+    target = cutTarget(date, s, cp);
+    // days before the re-plan keep the old targets so past logs still read right
+    ({ kcal, protein } = date < cp.from.date && s.cutOld ? s.cutOld : s.phases.cut);
+  } else if (sinceEnd < s.reverseWeeks * 7) {
     phase = 'reverse';
-    const into = wk - cutEnd; // 1..reverseWeeks
-    target = s.cutGoal + s.reverseRebound * (weekFrac - cutEnd) / s.reverseWeeks;
+    const into = Math.floor(sinceEnd / 7) + 1; // 1..reverseWeeks
+    target = endW + s.reverseRebound * sinceEnd / 7 / s.reverseWeeks;
     kcal = Math.round(s.phases.cut.kcal + (s.phases.reverse.kcal - s.phases.cut.kcal) * into / s.reverseWeeks);
     protein = s.phases.reverse.protein;
   } else {
     phase = 'bulk';
-    target = s.cutGoal + s.reverseRebound + s.bulkRate * (weekFrac - revEnd);
+    target = endW + s.reverseRebound + s.bulkRate * (sinceEnd / 7 - s.reverseWeeks);
     ({ kcal, protein } = s.phases.bulk);
   }
   const override = store.get('targets:' + date);
@@ -47,6 +78,13 @@ export function phaseInfo(date, s = settings()) {
   const lw = liftWeek(date, s);
   return { week: wk, liftWeek: lw, phase, target, kcal, protein, deload: DELOAD_WEEKS.includes(lw) };
 }
+// Rough body fat from one photo-based estimate, assuming lean mass holds. Shown as an estimate only.
+export function bodyFat(weight, s = settings()) {
+  if (weight == null || !s.bfEst) return null;
+  const lean = s.bfEst.weight * (1 - s.bfEst.pct / 100);
+  return Math.max(0, (1 - lean / weight) * 100);
+}
+export const goalFromBf = (s = settings()) => s.bfEst ? s.bfEst.weight * (1 - s.bfEst.pct / 100) / (1 - s.bfGoal / 100) : null;
 export const PHASE_LABEL = { cut: 'Cut', reverse: 'Reverse', bulk: 'Lean bulk' };
 
 // ---- weight ----
