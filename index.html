@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Forge</title>
-  <meta name="description" content="Daily tracker for MCAT study, with a separate gym section for diet, weight and lifting.">
+  <meta name="description" content="Daily tracker for diet, weight and lifting.">
   <meta name="theme-color" content="#0b0b0b">
   <meta name="apple-mobile-web-app-title" content="Forge">
   <link rel="manifest" href="manifest.webmanifest">
@@ -24,7 +24,6 @@
       <symbol id="i-today" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="14" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 7.5h15M6 2v3M14 2v3" stroke="currentColor" stroke-width="1.3"/><rect x="8" y="10" width="4" height="4" fill="currentColor"/></symbol>
       <symbol id="i-lift" viewBox="0 0 20 20"><path d="M1 10h18M4 6v8M6.5 4.5v11M16 6v8M13.5 4.5v11" stroke="currentColor" stroke-width="1.6" fill="none"/></symbol>
       <symbol id="i-body" viewBox="0 0 20 20"><path d="M2 15l5-5 3 3 7-8" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M13 5h4v4" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M2 18h16" stroke="currentColor" stroke-width="1"/></symbol>
-      <symbol id="i-mcat" viewBox="0 0 20 20"><path d="M3 4h6a2 2 0 012 2v11a2 2 0 00-2-2H3zM17 4h-6M17 4v11h-6" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5 7.5h4M5 10h4" stroke="currentColor" stroke-width="1"/></symbol>
       <symbol id="i-plan" viewBox="0 0 20 20"><path d="M3 4h14M3 9h9M3 14h11" stroke="currentColor" stroke-width="1.5"/><rect x="14" y="7.5" width="3" height="3" fill="currentColor"/></symbol>
       <symbol id="i-gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3M4 4l2.1 2.1M13.9 13.9L16 16M4 16l2.1-2.1M13.9 6.1L16 4" stroke="currentColor" stroke-width="1.4"/></symbol>
     </defs>
@@ -32,10 +31,6 @@
 
   <header class="top">
     <div class="logo">Forge<small id="topdate"></small></div>
-    <div class="area" id="area" role="tablist" aria-label="Section">
-      <button data-area="mcat" class="active">MCAT</button>
-      <button data-area="gym">Gym</button>
-    </div>
     <button class="sync-dot" id="syncdot" data-go="settings"><i></i><span>Local</span></button>
   </header>
 
@@ -43,10 +38,8 @@
 
   <main>
     <section class="view active" id="v-today"></section>
-    <section class="view" id="v-gym"></section>
     <section class="view" id="v-lift"></section>
     <section class="view" id="v-body"></section>
-    <section class="view" id="v-mcat"></section>
     <section class="view" id="v-plan"></section>
     <section class="view" id="v-settings"></section>
   </main>

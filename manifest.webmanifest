@@ -1,7 +1,7 @@
 {
   "name": "Forge",
   "short_name": "Forge",
-  "description": "Daily tracker for diet, weight, lifting and MCAT study.",
+  "description": "Daily tracker for diet, weight and lifting.",
   "start_url": "./",
   "scope": "./",
   "display": "browser",
