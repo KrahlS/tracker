@@ -75,8 +75,10 @@ export function phaseInfo(date, s = settings(), cp = cutPlan(s)) {
   }
   const override = store.get('targets:' + date);
   if (override) ({ kcal = kcal, protein = protein } = override);
+  // week of the current phase: the cut counts from the diet start, reverse and bulk from their own start
+  const phaseWeek = phase === 'cut' ? wk : phase === 'reverse' ? Math.floor(sinceEnd / 7) + 1 : Math.floor(sinceEnd / 7) - s.reverseWeeks + 1;
   const lw = liftWeek(date, s);
-  return { week: wk, liftWeek: lw, phase, target, kcal, protein, deload: DELOAD_WEEKS.includes(lw) };
+  return { week: wk, phaseWeek, liftWeek: lw, phase, target, kcal, protein, deload: DELOAD_WEEKS.includes(lw) };
 }
 // Rough body fat from one photo-based estimate, assuming lean mass holds. Shown as an estimate only.
 export function bodyFat(weight, s = settings()) {

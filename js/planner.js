@@ -162,6 +162,10 @@ async function pushPlan(days) {
   const from = new Date(Math.max(+at(mon, 0), Date.now()));
   const old = (await gapi(token, `/calendars/${cid}/events?singleEvents=true&maxResults=250&timeMin=${from.toISOString()}&timeMax=${at(C.addDays(mon, 7), 0).toISOString()}`)).items || [];
   for (const e of old) await gapi(token, `/calendars/${cid}/events/${e.id}`, { method: 'DELETE' });
+  // also clear leftover blocks in the weeks ahead that no longer fit: MCAT study blocks and
+  // lifts from the old 4-day split. Current full-body lifts planned for other weeks stay.
+  const ahead = (await gapi(token, `/calendars/${cid}/events?singleEvents=true&maxResults=250&timeMin=${new Date().toISOString()}&timeMax=${at(C.addDays(mon, 90), 0).toISOString()}`)).items || [];
+  for (const e of ahead) if (!old.some(o => o.id === e.id) && !isCurrentLift(e.summary)) await gapi(token, `/calendars/${cid}/events/${e.id}`, { method: 'DELETE' });
   let n = 0;
   for (const d of days) for (const b of d.placed) {
     const body = b.allDay
@@ -175,6 +179,7 @@ async function pushPlan(days) {
 }
 
 // ---- view ----
+const doneOn = date => C.sessions().filter(x => x.done && x.date === date);
 export function renderPlan(root) {
   const p = planSettings(), mon = weekStart(), t = C.today();
   if (!st.plan || st.plan.mon !== mon) st.plan = { mon, days: buildPlan(st.busy) };
@@ -189,7 +194,8 @@ export function renderPlan(root) {
          ...d.busy.map(([s, e, title]) => [+s, `<div class="plan-ev busy"><span>${clock(s)}–${clock(e)}</span><span>${esc(title || 'busy')}</span></div>`])]
         .sort((a, b) => a[0] - b[0]).map(x => x[1]).join('')}
       ${d.missed.map(b => `<div class="plan-ev"><span>didn't fit</span><span><b>${esc(b.label)}</b> (${b.mins} min)</span></div>`).join('')}
-      ${!d.placed.length && !d.missed.length ? '<div class="plan-ev busy"><span></span><span>Rest day</span></div>' : ''}
+      ${doneOn(d.date).map(x => `<div class="plan-ev"><span>done</span><span>${esc(PROGRAM[x.day]?.name || x.day)}</span></div>`).join('')}
+      ${!d.placed.length && !d.missed.length && !doneOn(d.date).length ? '<div class="plan-ev busy"><span></span><span>Rest day</span></div>' : ''}
     </div>`).join('');
   root.innerHTML = `
   <div class="grid two">
@@ -204,7 +210,7 @@ export function renderPlan(root) {
       <p class="small muted" style="margin-top:10px">${!canCal ? 'Calendar connects once sync is set up (Setup tab). This preview ignores your other events until then.'
         : st.busyErr ? 'Calendar error: ' + esc(st.busyErr)
         : st.busy ? `Fitted around ${st.busy.length} events from your calendars.${st.calErrs?.length ? ' Could not read ' + esc(st.calErrs.join('; ')) + '.' : ''}` : 'Preview ignores your events until you read your calendar.'}
-        Each lift goes in the first free slot of the day, but never sooner than ${p.sleep} hours after a night that ran past ${p.lateAfter} (a late shift or a logged bedtime). Lifts you've already finished this week come off the plan. Re-running replaces only Forge's own blocks.</p>
+        Each lift goes in the first free slot of the day, but never sooner than ${p.sleep} hours after a night that ran past ${p.lateAfter} (a late shift or a logged bedtime). Lifts you've already finished this week come off the plan. Re-running replaces only Forge's own blocks, and clears any old study or 4-day-split blocks left in the weeks ahead.</p>
       ${dayHtml}
     </div>
     <div class="card">
@@ -267,13 +273,16 @@ export async function handlePlan(act, el, { toast, render }) {
   function renderPlanNow() { st.plan = { mon: weekStart(), days: buildPlan(st.busy) }; }
 }
 
+// A block label for one of the current full-body days (not MCAT study or the old 4-day split).
+const isCurrentLift = label => ROTATION.some(k => String(label || '').startsWith(`Lift: ${PROGRAM[k].name}`));
+
 // Today's planned blocks, for the Today tab.
 export { clock };
 export function todaysBlocks(date) {
   const saved = store.get('plan:' + C.mondayOf(date));
-  // only lifts: weeks planned before the MCAT section was removed also hold study blocks
+  // only current lifts: weeks planned before Dec 8 can also hold study blocks or old-split lifts
   const b = saved?.find(d => d.date === date)?.blocks;
-  return b ? b.filter(x => x.kind === 'lift') : null;
+  return b ? b.filter(x => x.kind === 'lift' && isCurrentLift(x.label)) : null;
 }
 // your own calendar events overlapping this date (saved the last time Plan read your calendar)
 export function todaysEvents(date) {

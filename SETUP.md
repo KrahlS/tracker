@@ -35,6 +35,6 @@ After you sign in once, copy your User UID from **Authentication → Users**, pu
 
 ## 5. Use it
 
-- Open the site on your phone, then **Share → Add to Home Screen**. It opens full screen like an app, and works with no signal at the gym.
+- Open the site on your phone, then **Share → Add to Home Screen**. The icon opens Forge in your browser, and it still works with no signal at the gym.
 - On each device, go to **Setup → Sign in with Google**. Everything you log syncs live between devices.
 - **Setup → Export JSON** saves a backup file whenever you want one.

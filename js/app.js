@@ -168,7 +168,7 @@ function renderToday() {
 
   root.innerHTML = `
   ${hero(date, `
-    <span><b>${C.PHASE_LABEL[p.phase]}</b> wk ${Math.max(1, p.week)}</span>
+    <span><b>${C.PHASE_LABEL[p.phase]}</b> wk ${Math.max(1, p.phaseWeek)}</span>
     ${p.deload ? '<span><b>Deload week</b></span>' : ''}
     <span>Target <b>${fmt(p.target)}</b> lb</span>`)}
   ${datebar(date, gymStatus(date))}
@@ -302,7 +302,9 @@ function renderLift() {
   ui.liftDay = day;
   const s = liftSession(date, day);
   const prog = PROGRAM[day];
-  const doneCount = C.sessions().filter(x => x.done).length;
+  const liftStart = C.settings().liftStart;
+  // sessions since lifting restarted (older ones stay in history)
+  const doneCount = C.sessions().filter(x => x.done && x.date >= liftStart && !PROGRAM[x.day]?.legacy).length;
 
   const exHtml = prog.ex.map(e => {
     const r = s.ex[e.id] || { w: e.start, reps: [] };
@@ -363,7 +365,7 @@ function renderLift() {
   <div class="stack">
     <div class="seg">${ROTATION.map(k => `<button class="${k === day ? 'active' : ''}" data-act="liftday" data-day="${k}">${PROGRAM[k].name}${k === next ? '<span class="nx">next</span>' : '<span class="nx">&nbsp;</span>'}</button>`).join('')}</div>
     <div class="row between">
-      <div><div style="font:30px/1 var(--goth)">${prog.name}</div><div class="small muted">${prog.focus} · program wk ${Math.max(1, s.week)} · session ${doneCount + (s.done ? 0 : 1)}</div></div>
+      <div><div style="font:30px/1 var(--goth)">${prog.name}</div><div class="small muted">${prog.focus} · lifting wk ${Math.max(1, s.week)} · session ${doneCount + (s.done ? 0 : 1)}</div></div>
       <input type="date" value="${date}" data-act="liftdate" style="font-size:14px">
     </div>
     ${s.deload ? '<div class="banner">Deload week. Same exercises, 60% of working weight, half the sets. Recover.</div>' : ''}
@@ -459,7 +461,7 @@ function renderBody() {
     rows += `<tr class="${wk === curWk ? 'next' : ''}"><td>${wk}</td><td>${C.fmtDate(start, { month: 'short', day: 'numeric' })}</td><td>${C.PHASE_LABEL[p.phase]}</td><td class="num">${fmt(p.target)}</td><td class="num">${fmt(a)}</td><td class="num">${diff == null ? '—' : (diff > 0 ? '+' : '') + fmt(diff)}</td><td>${diff == null ? '' : Math.abs(diff) <= 1 ? 'On track' : diff > 0 ? 'Above' : 'Below'}</td></tr>`;
   }
 
-  // diet history (28 days)
+  // diet history (14 days)
   let diet = '', hitK = 0, hitP = 0, logged = 0;
   for (let i = 0; i < 14; i++) {
     const d = C.addDays(t, -i), x = C.dayDoc(d), p = C.phaseInfo(d, s);
@@ -467,14 +469,18 @@ function renderBody() {
     logged++;
     const ko = x.kcal != null && x.kcal <= p.kcal, po = x.protein != null && x.protein >= p.protein;
     hitK += ko; hitP += po;
-    diet += `<tr><td>${C.fmtDate(d)}</td><td class="num">${x.kcal ?? '—'}</td><td class="num">${x.protein ?? '—'}</td><td>${ko ? '■' : '□'} kcal</td><td>${po ? '■' : '□'} protein</td></tr>`;
+    diet += `<tr><td>${C.fmtDate(d)}</td><td class="num">${x.kcal ?? '—'}</td><td class="num">${x.protein ?? '—'}</td><td class="num">${ko ? '■' : '□'} kcal &nbsp; ${po ? '■' : '□'} protein</td></tr>`;
   }
-  const kcalPts = [], protPts = [];
-  for (let i = 13; i >= 0; i--) { const d = C.addDays(t, -i), x = C.dayDoc(d); if (x.kcal != null) kcalPts.push([dayNum(d), x.kcal]); if (x.protein != null) protPts.push([dayNum(d), x.protein]); }
+  // each day is judged against that day's target (days before the Dec 8 re-plan had 2,400 / 180)
+  const kcalPts = [], protPts = [], kcalTgt = [], protTgt = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = C.addDays(t, -i), x = C.dayDoc(d), pp = C.phaseInfo(d, s);
+    if (x.kcal != null) { kcalPts.push([dayNum(d), x.kcal]); kcalTgt.push([dayNum(d), pp.kcal]); }
+    if (x.protein != null) { protPts.push([dayNum(d), x.protein]); protTgt.push([dayNum(d), pp.protein]); }
+  }
 
   const cp = C.cutPlan(s);
   const cutEnd = C.addDays(cp.end, -1), revEnd = C.addDays(cp.end, s.reverseWeeks * 7 - 1);
-  const bulkEnd = C.addDays(revEnd, 26 * 7);
   const pNow = C.phaseInfo(t, s);
   // trend metrics
   const rate = C.weightRate(t, 21, ws);
@@ -558,24 +564,26 @@ function renderBody() {
     </div>
     <div class="card">
       <h2>Weekly check</h2>
-      <div class="scroll-x"><table class="tbl"><tr><th>Wk</th><th>Start</th><th>Phase</th><th class="num">Target</th><th class="num">Avg</th><th class="num">Δ</th><th></th></tr>${rows}</table></div>
+      <div class="scroll-x"><table class="tbl"><tr><th>Diet wk</th><th>Start</th><th>Phase</th><th class="num">Target</th><th class="num">Avg</th><th class="num">Δ</th><th></th></tr>${rows}</table></div>
       <p class="tiny" style="margin-top:10px">On track = within 1 lb. Change calories only after two weeks off, by 150–200.</p>
     </div>
+    <div style="display:grid;gap:12px;align-content:start">
+${cutCard}
     <div class="card">
       <h2>Phases</h2>
       <table class="tbl">
         <tr><th>Phase</th><th>Dates</th><th class="num">kcal</th><th class="num">Protein</th></tr>
         <tr class="${pNow.phase === 'cut' ? 'next' : ''}"><td>Cut</td><td>${md(s.programStart)} – ${cp.ended ? md(cutEnd) : 'abs or ' + s.cutTo + ' lb (~' + md(cp.projected) + ')'}</td><td class="num">${s.phases.cut.kcal}</td><td class="num">${s.phases.cut.protein}</td></tr>
-        <tr class="${pNow.phase === 'reverse' ? 'next' : ''}"><td>Reverse</td><td>to ${C.fmtDate(revEnd, { month: 'short', day: 'numeric' })}</td><td class="num">→${s.phases.reverse.kcal}</td><td class="num">${s.phases.reverse.protein}</td></tr>
-        <tr class="${pNow.phase === 'bulk' ? 'next' : ''}"><td>Lean bulk</td><td>to ${C.fmtDate(bulkEnd, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="num">${s.phases.bulk.kcal}</td><td class="num">${s.phases.bulk.protein}</td></tr>
+        <tr class="${pNow.phase === 'reverse' ? 'next' : ''}"><td>Reverse</td><td>${md(cp.end)} – ${md(revEnd)}</td><td class="num">→${s.phases.reverse.kcal}</td><td class="num">${s.phases.reverse.protein}</td></tr>
+        <tr class="${pNow.phase === 'bulk' ? 'next' : ''}"><td>Lean bulk</td><td>from ${md(C.addDays(revEnd, 1))}</td><td class="num">${s.phases.bulk.kcal}</td><td class="num">${s.phases.bulk.protein}</td></tr>
       </table>
       <p class="small muted" style="margin-top:10px">Re-planned ${md(cp.from.date)} at ${cp.from.weight} lb: ${s.phases.cut.kcal} kcal cap (meal plan ~1,720) and ${s.phases.cut.protein} g protein, ${s.cutRate} lb/wk on the plan line. Reverse ramps to ${s.phases.reverse.kcal} over ${s.reverseWeeks} weeks. If sleep or training falls apart, hold maintenance and extend the cut.</p>
     </div>
-    ${cutCard}
+    </div>
     <div class="card span2">
       <h2>Diet, last 14 days <span class="right">${logged ? `kcal ${hitK}/${logged} · protein ${hitP}/${logged}` : ''}</span></h2>
-      ${kcalPts.length > 1 ? `<div class="grid two"><div><div class="tiny">Calories vs ${pNow.kcal}</div>${chart({ series: [{ pts: kcalPts.map(p => [p[0], pNow.kcal]), cls: 'ln2' }, { pts: kcalPts, dots: 'solid' }], h: 140, xFmt: dayLabel })}</div><div><div class="tiny">Protein vs ${pNow.protein}</div>${chart({ series: [{ pts: protPts.map(p => [p[0], pNow.protein]), cls: 'ln2' }, { pts: protPts, dots: 'solid' }], h: 140, xFmt: dayLabel })}</div></div>` : ''}
-      ${diet ? `<div class="scroll-x"><table class="tbl"><tr><th>Day</th><th class="num">kcal</th><th class="num">Protein</th><th></th><th></th></tr>${diet}</table></div>` : '<p class="muted small">Log calories and protein on the Today tab.</p>'}
+      ${kcalPts.length > 1 ? `<div class="grid two"><div><div class="tiny">Calories vs target</div>${chart({ series: [{ pts: kcalTgt, cls: 'ln2' }, { pts: kcalPts, dots: 'solid' }], h: 140, xFmt: dayLabel })}</div><div><div class="tiny">Protein vs target</div>${chart({ series: [{ pts: protTgt, cls: 'ln2' }, { pts: protPts, dots: 'solid' }], h: 140, xFmt: dayLabel })}</div></div>` : ''}
+      ${diet ? `<div class="scroll-x"><table class="tbl"><tr><th>Day</th><th class="num">kcal</th><th class="num">Protein</th><th class="num">Hit</th></tr>${diet}</table></div>` : '<p class="muted small">Log calories and protein on the Today tab.</p>'}
     </div>
     ${photoCard}
   </div>`;
@@ -609,10 +617,9 @@ function renderSettings() {
   <h2 class="group-h">Training <small>diet, weight, lifting</small></h2>
   <div class="grid two">
     <div class="card">
-      <h2>Cut plan</h2>
+      <h2>Diet plan</h2>
       <div class="grid two">
         <label class="field"><label>Diet start (week 1)</label><input type="date" value="${s.programStart}" data-set="programStart"></label>
-        <label class="field"><label>Lifting week 1</label><input type="date" value="${s.liftStart}" data-set="liftStart"></label>
         <label class="field"><label>Start weight</label><input type="number" step="0.1" value="${s.startWeight}" data-set="startWeight"></label>
         <label class="field"><label>Stop weight</label><input type="number" step="0.1" value="${s.cutTo}" data-set="cutTo"></label>
         <label class="field"><label>Plan rate (lb/wk)</label><input type="number" step="0.1" value="${s.cutRate}" data-set="cutRate"></label>
@@ -634,6 +641,11 @@ function renderSettings() {
       <div style="margin-top:8px"><button class="btn sm" data-act="addmeal">Add meal</button></div>
     </div>
     <div class="card span2">
+      <h2>Lifting</h2>
+      <div class="grid two" style="margin-bottom:12px">
+        <label class="field"><label>Lifting week 1</label><input type="date" value="${s.liftStart}" data-set="liftStart"></label>
+        <p class="tiny" style="align-self:end">Lift weeks and deloads (wk 8, 16, 24…) count from here.</p>
+      </div>
       <h2>Starting weights <span class="right">used until you log a session</span></h2>
       <div class="grid two">
       ${ROTATION.map(k => `<div><div class="tiny" style="margin:6px 0">${PROGRAM[k].name}</div><table class="tbl">${PROGRAM[k].ex.map(e => `<tr><td>${esc(e.name)} <span class="muted">${e.sets}×${e.reps}</span></td><td class="num"><input type="number" step="any" style="width:64px" value="${ew[e.id] ?? e.start}" data-exw="${e.id}"></td></tr>`).join('')}</table></div>`).join('')}
