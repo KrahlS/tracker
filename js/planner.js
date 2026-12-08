@@ -16,7 +16,7 @@ export const PLAN_DEFAULTS = {
   start: '06:00', end: '22:00', buffer: 15,
   sleep: 8, lateAfter: '22:30', // late-night protection: hours of sleep after anything that runs past lateAfter
   planLifts: false, // gym is on the back burner: lifts only go on the calendar when switched on
-  liftDays: [0, 1, 3, 5],
+  liftDays: [0, 2, 4], // Mon/Wed/Fri (3 full-body days)
   dur: { lift: 75, uw: 180, uwSun: 240, carsPassage: 15, taper: 60, ankiTaper: 60, exam: 480, review: 240, cars: 30, anki: 45, ps: 30 },
   calendars: null, // null = every calendar you have selected in Google Calendar
   calId: null,
@@ -28,7 +28,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 export function planSettings() {
   const p = C.settings().plan || {};
-  return { ...PLAN_DEFAULTS, ...p, dur: { ...PLAN_DEFAULTS.dur, ...(p.dur || {}) } };
+  const out = { ...PLAN_DEFAULTS, ...p, dur: { ...PLAN_DEFAULTS.dur, ...(p.dur || {}) } };
+  // the old 4-day default moves to the 3-day one; days picked by hand are kept
+  if (String(out.liftDays) === '0,1,3,5') out.liftDays = PLAN_DEFAULTS.liftDays;
+  return out;
 }
 function savePlanSettings(p) { store.set('settings', { ...store.get('settings', {}), plan: p }); }
 
@@ -110,7 +113,7 @@ export function buildPlan(busy) {
     let free = [[Math.max(dayStart, now > dayStart ? roundUp(now) : dayStart), +dayEnd]];
     for (const [s, e] of ev) free = subtract(free, +s - p.buffer * 6e4, +e + p.buffer * 6e4);
     const tasks = [];
-    if (lifts.includes(date)) { const k = ROTATION[rot++ % 4]; tasks.push(['lift', `Lift: ${PROGRAM[k].name} (${PROGRAM[k].focus})`, p.dur.lift]); }
+    if (lifts.includes(date)) { const k = ROTATION[rot++ % ROTATION.length]; tasks.push(['lift', `Lift: ${PROGRAM[k].name} (${PROGRAM[k].focus})`, p.dur.lift]); }
     tasks.push(...mcatBlocks(date, p));
     const placed = [], missed = [];
     for (const [kind, label, mins] of tasks) {
