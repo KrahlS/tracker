@@ -25,6 +25,13 @@ function migrateDiet() {
   const cur = store.get('settings', {});
   if ((cur.dietPlan || 0) >= DIET_PLAN_VERSION) return;
   const s = structuredClone(cur);
+  if ((cur.dietPlan || 0) === 2) {
+    // v3: almonds came out of the quick-add meals (allergy); swap in olive oil, keep any edits
+    s.meals = (s.meals || DIET_MEALS).map(m => /almond/i.test(m.name) ? { name: 'Olive oil 2 tsp', kcal: 80, protein: 0 } : m);
+    s.dietPlan = DIET_PLAN_VERSION;
+    store.set('settings', s);
+    return;
+  }
   s.phases = { ...(s.phases || {}), cut: { ...DEFAULT_SETTINGS.phases.cut } };
   if (s.phases.reverse == null) delete s.phases.reverse;
   s.meals = structuredClone(DIET_MEALS);
