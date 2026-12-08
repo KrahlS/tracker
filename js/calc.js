@@ -21,6 +21,7 @@ export function patchDay(date, patch) { store.set('day:' + date, { ...dayDoc(dat
 
 // ---- phases ----
 export function programWeek(date, s = settings()) { return Math.floor(diffDays(date, s.programStart) / 7) + 1; }
+export function liftWeek(date, s = settings()) { return Math.floor(diffDays(date, s.liftStart || s.programStart) / 7) + 1; }
 export function phaseInfo(date, s = settings()) {
   const wk = programWeek(date, s);
   const cutEnd = s.cutWeeks, revEnd = s.cutWeeks + s.reverseWeeks;
@@ -43,7 +44,8 @@ export function phaseInfo(date, s = settings()) {
   }
   const override = store.get('targets:' + date);
   if (override) ({ kcal = kcal, protein = protein } = override);
-  return { week: wk, phase, target, kcal, protein, deload: DELOAD_WEEKS.includes(wk) };
+  const lw = liftWeek(date, s);
+  return { week: wk, liftWeek: lw, phase, target, kcal, protein, deload: DELOAD_WEEKS.includes(lw) };
 }
 export const PHASE_LABEL = { cut: 'Cut', reverse: 'Reverse', bulk: 'Lean bulk' };
 

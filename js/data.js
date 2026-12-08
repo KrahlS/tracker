@@ -87,7 +87,8 @@ export const MAIN_LIFTS = [['squat', 'Squat'], ['bench', 'Bench'], ['deadlift', 
 export const DELOAD_WEEKS = [8, 16, 24, 32, 40, 48];
 
 export const DEFAULT_SETTINGS = {
-  programStart: '2026-10-19',
+  programStart: '2026-10-19', // diet phases (cut / reverse / bulk) count from here
+  liftStart: '2026-12-07', // lifting week 1 (restarted for the 3-day plan); deload weeks count from here
   startWeight: 203.8,
   cutGoal: 180,
   cutWeeks: 18,

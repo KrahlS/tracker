@@ -152,7 +152,7 @@ function renderGym() {
   const s = C.settings(), date = ui.date;
   const d = C.dayDoc(date), p = C.phaseInfo(date, s);
   const ws = C.weights(), a7 = C.avg7(date, ws);
-  const liftWeek = p.week;
+  const liftWeek = p.liftWeek;
 
   // diet
   const kc = d.kcal ?? null, pr = d.protein ?? null;
@@ -166,7 +166,7 @@ function renderGym() {
 
   root.innerHTML = `
   ${hero(date, `
-    <span><b>${C.PHASE_LABEL[p.phase]}</b> wk ${Math.max(1, liftWeek)}</span>
+    <span><b>${C.PHASE_LABEL[p.phase]}</b> wk ${Math.max(1, p.week)}</span>
     ${p.deload ? '<span><b>Deload week</b></span>' : ''}
     <span>Target <b>${fmt(p.target)}</b> lb</span>`)}
   ${datebar(date, gymStatus(date))}
@@ -277,9 +277,21 @@ function liftKey(date, day) { return `lift:${date}:${day}`; }
 function liftSession(date, day) {
   const key = liftKey(date, day);
   const ex = store.get(key);
-  if (ex) return { key, ...ex, saved: true };
   const p = C.phaseInfo(date);
-  const out = { key, date, day, week: p.week, deload: p.deload, ex: {}, done: false, notes: '' };
+  if (ex) {
+    const s = { key, ...ex, saved: true };
+    // an unfinished session follows the current lifting week (e.g. after a program restart)
+    if (!s.done && (s.week !== p.liftWeek || !!s.deload !== p.deload)) {
+      const was = !!s.deload;
+      s.week = p.liftWeek; s.deload = p.deload;
+      if (was !== p.deload) for (const e of PROGRAM[day].ex) {
+        const r = s.ex?.[e.id];
+        if (r && !(r.reps || []).length) { const sg = C.suggest(e, key); r.w = p.deload ? C.deloadWeight(sg.w, e) : sg.w; }
+      }
+    }
+    return s;
+  }
+  const out = { key, date, day, week: p.liftWeek, deload: p.deload, ex: {}, done: false, notes: '' };
   for (const e of PROGRAM[day].ex) {
     const sg = C.suggest(e, key);
     out.ex[e.id] = { w: p.deload ? C.deloadWeight(sg.w, e) : sg.w, reps: [] };
@@ -703,7 +715,8 @@ function renderSettings() {
     <div class="card">
       <h2>Cut plan</h2>
       <div class="grid two">
-        <label class="field"><label>Program start (week 1)</label><input type="date" value="${s.programStart}" data-set="programStart"></label>
+        <label class="field"><label>Diet start (week 1)</label><input type="date" value="${s.programStart}" data-set="programStart"></label>
+        <label class="field"><label>Lifting week 1</label><input type="date" value="${s.liftStart}" data-set="liftStart"></label>
         <label class="field"><label>Start weight</label><input type="number" step="0.1" value="${s.startWeight}" data-set="startWeight"></label>
         <label class="field"><label>Cut goal</label><input type="number" step="0.1" value="${s.cutGoal}" data-set="cutGoal"></label>
         <label class="field"><label>Cut weeks</label><input type="number" value="${s.cutWeeks}" data-set="cutWeeks"></label>
