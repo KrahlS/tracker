@@ -22,7 +22,8 @@ function loadLocal() {
   } catch { docs = {}; dirty = new Set(); }
 }
 function saveLocal() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify({ docs, dirty: [...dirty] })); } catch { /* storage full or blocked */ }
+  try { localStorage.setItem(LS_KEY, JSON.stringify({ docs, dirty: [...dirty] })); }
+  catch { syncError = 'This device is out of storage (too many photos?). Synced copies are still safe.'; emit(['__sync']); }
 }
 function emit(keys) { for (const fn of listeners) fn(keys); }
 

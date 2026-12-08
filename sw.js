@@ -1,5 +1,5 @@
 // Network first, falling back to the last cached copy, so the app opens with no signal.
-const CACHE = 'forge-v2';
+const CACHE = 'forge-v3';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
