@@ -1,5 +1,5 @@
-// Pure helpers: dates, phases and targets, lifting progression, MCAT schedule.
-import { PROGRAM, ROTATION, DELOAD_WEEKS, DEFAULT_SETTINGS, MCAT_WEEKS, MCAT_FIRST_WEEK, EXAMS } from './data.js';
+// Pure helpers: dates, phases and targets, lifting progression.
+import { PROGRAM, ROTATION, DELOAD_WEEKS, DEFAULT_SETTINGS } from './data.js';
 import * as store from './store.js';
 
 // ---- dates (local calendar days as YYYY-MM-DD) ----
@@ -88,60 +88,6 @@ export function suggest(ex, beforeKey) {
 export function plannedSets(ex, deload) { return deload ? Math.ceil(ex.sets / 2) : ex.sets; }
 export const deloadWeight = (w, ex) => round(w * 0.6, ex.inc);
 export const e1rm = (w, r) => w * (1 + r / 30);
-
-// ---- MCAT ----
-export function mcatWeek(date, s = settings()) { return 11 + Math.floor(diffDays(date, s.mcatWeek11Start) / 7); }
-export function examScores() { return store.get('exams', {}); }
-const examDone = (id, sc) => sc[id] && sc[id].cp && sc[id].cars && sc[id].bb && sc[id].ps;
-// The scheduled task for a date. Exam slots take the next exam that has no score yet.
-// Daily CARS work: Jack Westin through Dec 13, then the AAMC CARS Question Packs (Vol 1 in Dec + California, Vol 2 in Jan).
-// All 98 AAMC CARS QP passages land by Jan 13: 26 in Dec, 30 in California, 6 on Jan 4-5, 4 on FL review days, 32 in CARS blocks.
-export function carsPassages(date) {
-  if (date <= '2026-12-13' || date >= '2027-01-14') return 1;
-  const L = mcatTask(date).label;
-  const n = L.match(/^cars qp \((?:last )?(\d+) passages/i);
-  if (n) return +n[1];
-  if (/^california/i.test(L)) return 6;
-  if (/exam review/i.test(L)) return 2;
-  return 3;
-}
-export function carsLabel(date) {
-  if (date <= '2026-12-13') return 'Jack Westin daily passage';
-  if (date >= '2027-01-14') return 'Optional (taper week)';
-  const L = mcatTask(date).label;
-  if (/^cars qp/i.test(L)) return 'AAMC ' + L;
-  return `AAMC CARS QP: ${carsPassages(date)} passages`;
-}
-
-export function mcatTask(date, s = settings()) {
-  const wk = mcatWeek(date, s);
-  const row = MCAT_WEEKS[wk - MCAT_FIRST_WEEK];
-  if (!row) return { label: wk < MCAT_FIRST_WEEK ? 'Content review' : 'Done. Go live.', exam: null, week: wk };
-  const dow = (parse(date).getDay() + 6) % 7;
-  const label = row[dow];
-  if (label !== 'EXAM') return { label, exam: null, week: wk };
-  const sc = examScores();
-  const logged = Object.entries(sc).find(([, v]) => v.date === date);
-  if (logged) return { label: EXAMS.find(e => e.id === logged[0]).name, exam: logged[0], week: wk };
-  const t = today();
-  const queue = EXAMS.filter(e => e.slot !== false && !examDone(e.id, sc));
-  if (date < t) return { label: 'Exam slot (missed)', exam: null, week: wk };
-  // count exam slots from today up to this date
-  let n = 0;
-  for (let d = t; d < date; d = addDays(d, 1)) {
-    const r = MCAT_WEEKS[mcatWeek(d, s) - MCAT_FIRST_WEEK];
-    if (r && r[(parse(d).getDay() + 6) % 7] === 'EXAM') n++;
-  }
-  const e = queue[n];
-  return e ? { label: e.name, exam: e.id, week: wk } : { label: 'Exam review', exam: null, week: wk };
-}
-export const examTotal = x => (x && x.cp && x.cars && x.bb && x.ps) ? x.cp + x.cars + x.bb + x.ps : null;
-export const MCAT_ITEMS = [
-  ['cars', 'CARS passage'],
-  ['anki', 'Anki reviews'],
-  ['ps', 'Psych/Soc pages'],
-  ['uw', 'Practice block'],
-];
 
 // ---- metrics ----
 // Least-squares slope of weight in lb per week over the last `days` days (needs 4+ weigh-ins).

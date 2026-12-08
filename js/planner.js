@@ -1,5 +1,4 @@
-// Weekly planner: reads your events from Google Calendar, fits lifting and MCAT blocks into
-// the gaps, and writes them to a separate "Forge" calendar (replacing only its own events).
+// Weekly planner: reads your events from Google Calendar, fits lifts into the gaps on your lift days, and writes them to a separate "Forge" calendar (replacing only its own events).
 import * as store from './store.js';
 import * as C from './calc.js';
 import { PROGRAM, ROTATION } from './data.js';
@@ -15,13 +14,11 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const PLAN_DEFAULTS = {
   start: '06:00', end: '22:00', buffer: 15,
   sleep: 8, lateAfter: '22:30', // late-night protection: hours of sleep after anything that runs past lateAfter
-  planLifts: false, // gym is on the back burner: lifts only go on the calendar when switched on
   liftDays: [0, 2, 4], // Mon/Wed/Fri (3 full-body days)
-  dur: { lift: 75, uw: 180, uwSun: 240, carsPassage: 15, taper: 60, ankiTaper: 60, exam: 480, review: 240, cars: 30, anki: 45, ps: 30 },
+  dur: { lift: 75 },
   calendars: null, // null = every calendar you have selected in Google Calendar
   calId: null,
 };
-const DUR_LABEL = { lift: 'Lift', uw: 'UWorld / QBank block', uwSun: 'Sunday UWorld block', carsPassage: 'CARS QP, per passage incl. review', taper: 'Taper light review', ankiTaper: 'Taper Anki', exam: 'Practice exam', review: 'Exam review', cars: 'CARS', anki: 'Anki', ps: 'Psych/Soc' };
 
 const st = { week: 'this', busy: null, cals: null, plan: null, busyErr: '', working: false };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,56 +40,20 @@ function weekStart() {
   return st.week === 'next' ? C.addDays(mon, 7) : mon;
 }
 
-// What MCAT work a date calls for, as [kind, label, minutes] blocks.
-function mcatBlocks(date, p) {
-  const t = C.mcatTask(date), prev = C.mcatTask(C.addDays(date, -1));
-  const L = t.label;
-  const off = /^(rest|sleep|thanksgiving|christmas|new year|pray)/i.test(L) || /\(off\)/i.test(L);
-  const testDay = L === 'MCAT';
-  const out = [];
-  if (testDay) return [['note', 'MCAT test day', 0]];
-  // Taper week (Jan 14-20): ~1h Anki plus a short light review, no CARS/P-S/new questions.
-  if (/^taper/i.test(L)) {
-    if (!/anki only/i.test(L)) out.push(['uw', L.replace(/^taper: /i, 'Light: '), /nothing new/i.test(L) ? Math.round(p.dur.taper / 2) : p.dur.taper]);
-    out.push(['anki', 'Anki reviews (light week)', p.dur.ankiTaper]);
-    return out;
-  }
-  // CARS QP Vol 2 days (Jan 6, 7, 10, 13): one long CARS block in place of the QBank block and the daily passage.
-  const carsDay = /^cars qp/i.test(L);
-  const examDay = !!t.exam || /exam slot/i.test(L);
-  if (carsDay) out.push(['cars', L, C.carsPassages(date) * p.dur.carsPassage]);
-  if (examDay) out.push(['exam', `Practice exam: ${L}`, p.dur.exam]);
-  else if (prev.exam || /exam review|review fl/i.test(L)) out.push(['review', `Exam review${prev.exam ? ': ' + prev.label : ''}`, p.dur.review]);
-  else if (!carsDay && /uworld|qp|sec bank|review|catch-up/i.test(L)) out.push(['uw', L.replace('(60, untimed)', '60 Qs untimed'), /light/i.test(L) ? Math.round(p.dur.uw * 2 / 3) : C.parse(date).getDay() === 0 && /uworld/i.test(L) ? p.dur.uwSun : p.dur.uw]);
-  if (!off && !examDay) {
-    if (!carsDay) out.push(['cars', 'CARS: ' + C.carsLabel(date), date > '2026-12-13' ? C.carsPassages(date) * p.dur.carsPassage : p.dur.cars]);
-    out.push(['ps', 'Psych/Soc 6-7 pages', p.dur.ps]);
-  }
-  out.push(['anki', 'Anki reviews', p.dur.anki]);
-  return out;
-}
-
-// Which days of the week get a lift: preferred days, shifted off exam/test days.
+// Which days of the week get a lift: your lift days, minus lifts already done this week.
 function liftDates(mon, p) {
-  const isExam = d => { const t = C.mcatTask(d); return !!t.exam || t.label === 'MCAT'; };
   const doneThisWeek = C.sessions().filter(s => s.done && s.date >= mon && s.date <= C.addDays(mon, 6)).length;
   const want = Math.max(0, p.liftDays.length - doneThisWeek);
-  const picked = [];
-  for (const i of [...p.liftDays].sort()) {
-    let j = i;
-    while (j < 7 && (isExam(C.addDays(mon, j)) || picked.includes(j))) j++;
-    if (j < 7) picked.push(j);
-  }
   const t = C.today();
-  return picked.map(j => C.addDays(mon, j)).filter(d => d >= t).slice(0, want);
+  return [...p.liftDays].sort().map(j => C.addDays(mon, j)).filter(d => d >= t).slice(0, want);
 }
 
 export function buildPlan(busy) {
   const p = planSettings(), mon = weekStart(), now = new Date();
-  const lifts = p.planLifts ? liftDates(mon, p) : [];
+  const lifts = liftDates(mon, p);
   let rot = ROTATION.indexOf(C.nextDay());
   // next week continues the rotation after the lifts still planned for this week
-  if (st.week === 'next' && p.planLifts) rot += liftDates(C.mondayOf(C.today()), p).length;
+  if (st.week === 'next') rot += liftDates(C.mondayOf(C.today()), p).length;
   const days = [];
   for (let i = 0; i < 7; i++) {
     const date = C.addDays(mon, i);
@@ -114,7 +75,6 @@ export function buildPlan(busy) {
     for (const [s, e] of ev) free = subtract(free, +s - p.buffer * 6e4, +e + p.buffer * 6e4);
     const tasks = [];
     if (lifts.includes(date)) { const k = ROTATION[rot++ % ROTATION.length]; tasks.push(['lift', `Lift: ${PROGRAM[k].name} (${PROGRAM[k].focus})`, p.dur.lift]); }
-    tasks.push(...mcatBlocks(date, p));
     const placed = [], missed = [];
     for (const [kind, label, mins] of tasks) {
       if (!mins) { placed.push({ kind, label, allDay: true }); continue; }
@@ -123,12 +83,6 @@ export function buildPlan(busy) {
       if (slot) {
         placed.push({ kind, label, start: slot[0], end: slot[0] + len });
         free = subtract(free, slot[0], slot[0] + len + p.buffer * 6e4);
-      } else if (kind === 'uw' || kind === 'review') {
-        // split long study blocks into chunks of at least an hour
-        let left = len; const parts = [];
-        for (const [s, e] of [...free]) { if (left <= 0) break; if (e - s < 60 * 6e4) continue; const take = Math.min(left, e - s); parts.push([s, s + take]); left -= take; }
-        if (left > 0) missed.push({ kind, label, mins });
-        else for (const [s, e] of parts) { placed.push({ kind, label: label + ' (part)', start: s, end: e }); free = subtract(free, s, e + p.buffer * 6e4); }
       } else missed.push({ kind, label, mins });
     }
     placed.sort((a, b) => (a.start || 0) - (b.start || 0));
@@ -229,19 +183,18 @@ export function renderPlan(root) {
   const saved = store.get('plan:' + mon);
   const dayHtml = days.map(d => `
     <div class="plan-day" ${d.date < t ? 'style="opacity:.45"' : ''}>
-      <div class="tiny">${C.fmtDate(d.date)}${d.date === t ? ' · today' : ''} · ${esc(C.mcatTask(d.date).label)}</div>
+      <div class="tiny">${C.fmtDate(d.date)}${d.date === t ? ' · today' : ''}</div>
       ${d.late ? `<div class="plan-ev"><span>sleep</span><span><b>Late night (till ${clock(new Date(d.late.until))}). Day starts ${clock(new Date(d.late.start))}.</b></span></div>` : ''}
       ${[...d.placed.map(b => [b.allDay ? 0 : +new Date(b.start), `<div class="plan-ev"><span>${b.allDay ? 'all day' : clock(new Date(b.start)) + '–' + clock(new Date(b.end))}</span><span>${esc(b.label)}</span></div>`]),
          ...d.busy.map(([s, e, title]) => [+s, `<div class="plan-ev busy"><span>${clock(s)}–${clock(e)}</span><span>${esc(title || 'busy')}</span></div>`])]
         .sort((a, b) => a[0] - b[0]).map(x => x[1]).join('')}
       ${d.missed.map(b => `<div class="plan-ev"><span>didn't fit</span><span><b>${esc(b.label)}</b> (${b.mins} min)</span></div>`).join('')}
-      ${!d.placed.length && !d.missed.length ? '<div class="plan-ev busy"><span></span><span>Nothing planned</span></div>' : ''}
+      ${!d.placed.length && !d.missed.length ? '<div class="plan-ev busy"><span></span><span>Rest day</span></div>' : ''}
     </div>`).join('');
-  const durRow = k => `<label class="field"><label>${DUR_LABEL[k]} (min)</label><input type="number" value="${p.dur[k]}" data-plan="dur.${k}"></label>`;
   root.innerHTML = `
   <div class="grid two">
     <div class="card span2">
-      <h2>Plan my week <span class="right">${saved ? 'on calendar' : ''}</span></h2>
+      <h2>Plan my lifts <span class="right">${saved ? 'on calendar' : ''}</span></h2>
       <div class="row">
         <div class="seg" style="min-width:220px"><button class="${st.week === 'this' ? 'active' : ''}" data-act="planweek" data-v="this">This week</button><button class="${st.week === 'next' ? 'active' : ''}" data-act="planweek" data-v="next">Next week</button></div>
         <span class="spacer"></span>
@@ -251,7 +204,7 @@ export function renderPlan(root) {
       <p class="small muted" style="margin-top:10px">${!canCal ? 'Calendar connects once sync is set up (Setup tab). This preview ignores your other events until then.'
         : st.busyErr ? 'Calendar error: ' + esc(st.busyErr)
         : st.busy ? `Fitted around ${st.busy.length} events from your calendars.${st.calErrs?.length ? ' Could not read ' + esc(st.calErrs.join('; ')) + '.' : ''}` : 'Preview ignores your events until you read your calendar.'}
-        ${p.planLifts ? 'Lifts go first thing in the morning, but nothing starts' : 'Nothing starts'} sooner than ${p.sleep} hours after a night that ran past ${p.lateAfter}; the day after a practice exam gets a ${p.dur.review / 60}-hour review. Re-running replaces only Forge's own blocks.</p>
+        Each lift goes in the first free slot of the day, but never sooner than ${p.sleep} hours after a night that ran past ${p.lateAfter} (a late shift or a logged bedtime). Lifts you've already finished this week come off the plan. Re-running replaces only Forge's own blocks.</p>
       ${dayHtml}
     </div>
     <div class="card">
@@ -262,15 +215,13 @@ export function renderPlan(root) {
         <label class="field"><label>Buffer (min)</label><input type="number" value="${p.buffer}" data-plan="buffer"></label>
         <label class="field"><label>Sleep after late nights (h)</label><input type="number" step="0.5" value="${p.sleep}" data-plan="sleep"></label>
         <label class="field"><label>Late means past</label><input type="time" value="${p.lateAfter}" data-plan="lateAfter"></label>
+        <label class="field"><label>Lift length (min)</label><input type="number" value="${p.dur.lift}" data-plan="dur.lift"></label>
       </div>
-      <div class="check ${p.planLifts ? 'done' : ''}" data-act="planlifts" style="margin-top:14px"><span class="box"><svg><use href="#i-check"/></svg></span><span class="t"><b>Plan lifts too</b><span class="sub">Off keeps the calendar to MCAT only</span></span></div>
-      ${p.planLifts ? `<div class="tiny" style="margin:14px 0 6px">Lift days</div>
-      <div class="row">${DAYS.map((n, i) => `<button class="toggle ${p.liftDays.includes(i) ? 'on' : ''}" data-act="liftdaypick" data-i="${i}">${n}</button>`).join('')}</div>
-      <p class="tiny" style="margin-top:6px">A lift on an exam day moves to the next open day.</p>` : ''}
     </div>
     <div class="card">
-      <h2>Block lengths</h2>
-      <div class="grid two">${Object.keys(DUR_LABEL).filter(k => p.planLifts || k !== 'lift').map(durRow).join('')}</div>
+      <h2>Lift days</h2>
+      <div class="row">${DAYS.map((n, i) => `<button class="toggle ${p.liftDays.includes(i) ? 'on' : ''}" data-act="liftdaypick" data-i="${i}">${n}</button>`).join('')}</div>
+      <p class="tiny" style="margin-top:6px">Full body A, B and C rotate in order across these days.</p>
     </div>
     ${st.cals ? `<div class="card span2"><h2>Calendars to plan around</h2>
       ${st.cals.map(c => { const on = p.calendars ? p.calendars.includes(c.id) : c.selected !== false; return `<div class="check ${on ? 'done' : ''}" data-act="calpick" data-id="${esc(c.id)}"><span class="box"><svg><use href="#i-check"/></svg></span><span class="t"><b>${esc(c.summaryOverride || c.summary)}</b></span></div>`; }).join('')}
@@ -283,7 +234,6 @@ export async function handlePlan(act, el, { toast, render }) {
   const replan = () => { st.plan = null; render(); };
   switch (act) {
     case 'planweek': st.week = el.dataset.v; st.busy = null; replan(); break;
-    case 'planlifts': savePlanSettings({ ...p, planLifts: !p.planLifts }); st.plan = null; break;
     case 'liftdaypick': {
       const i = +el.dataset.i;
       savePlanSettings({ ...p, liftDays: p.liftDays.includes(i) ? p.liftDays.filter(x => x !== i) : [...p.liftDays, i].sort() });
@@ -321,7 +271,9 @@ export async function handlePlan(act, el, { toast, render }) {
 export { clock };
 export function todaysBlocks(date) {
   const saved = store.get('plan:' + C.mondayOf(date));
-  return saved?.find(d => d.date === date)?.blocks || null;
+  // only lifts: weeks planned before the MCAT section was removed also hold study blocks
+  const b = saved?.find(d => d.date === date)?.blocks;
+  return b ? b.filter(x => x.kind === 'lift') : null;
 }
 // your own calendar events overlapping this date (saved the last time Plan read your calendar)
 export function todaysEvents(date) {

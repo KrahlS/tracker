@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import * as C from './calc.js';
-import { PROGRAM, ROTATION, MAIN_LIFTS, QUOTES, EXAMS, SEED_EXAMS, SEED_CARS, SEED_WEIGHTS, MCAT_KEY_DATES, DEFAULT_SETTINGS } from './data.js';
+import { PROGRAM, ROTATION, MAIN_LIFTS, QUOTES, SEED_WEIGHTS, DEFAULT_SETTINGS } from './data.js';
 import { renderIcon, ICON_NAMES } from './icons.js';
 import { renderPlan, handlePlan, todaysBlocks, todaysEvents, planSettings, clock as clk } from './planner.js';
 
@@ -10,15 +10,11 @@ const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null
 const fmt = (n, d = 1) => n == null ? '—' : (Math.round(n * 10 ** d) / 10 ** d).toString();
 const CHECK = '<svg><use href="#i-check"/></svg>';
 
-const ui = { view: 'today', area: 'mcat', date: C.today(), liftDay: null, liftDate: C.today(), mcatWeek: 0, repEdit: {}, pendingRender: false };
+const ui = { view: 'today', date: C.today(), liftDay: null, liftDate: C.today(), repEdit: {}, pendingRender: false };
 
-// ---------- seed starter data from the old spreadsheets ----------
+// ---------- seed starter data from the old spreadsheet ----------
 function seedAll() {
-  const days = {};
-  for (const [d, w] of SEED_WEIGHTS) (days[d] ||= {}).weight = w;
-  for (const [d, sec, q, c] of SEED_CARS) Object.assign(days[d] ||= {}, { cars: true, carsQ: q, carsC: c, carsT: sec });
-  for (const [d, v] of Object.entries(days)) store.seed('day:' + d, v);
-  store.seed('exams', SEED_EXAMS);
+  for (const [d, w] of SEED_WEIGHTS) store.seed('day:' + d, { weight: w });
 }
 
 // ---------- toast ----------
@@ -66,7 +62,6 @@ const dayNum = d => C.diffDays(d, '2026-01-01');
 const dayLabel = n => C.fmtDate(C.addDays('2026-01-01', Math.round(n)), { month: 'short', day: 'numeric' });
 
 // ---------- TODAY (shared pieces) ----------
-const mcatStatus = date => { const d = C.dayDoc(date); const n = C.MCAT_ITEMS.filter(([k]) => d[k]).length; return { n, of: C.MCAT_ITEMS.length }; };
 function gymStatus(date) {
   const d = C.dayDoc(date), p = C.phaseInfo(date);
   const dietOk = d.kcal != null && d.protein != null && d.kcal <= p.kcal && d.protein >= p.protein;
@@ -116,39 +111,8 @@ function streakCard(date, status, legend) {
   </div>`;
 }
 
-// ---------- MCAT TODAY ----------
+// ---------- TODAY ----------
 function renderToday() {
-  const s = C.settings(), date = ui.date;
-  const d = C.dayDoc(date), task = C.mcatTask(date, s);
-  const toMcat = C.diffDays(s.mcatDate, date);
-  const sc = C.examScores();
-  const nextExam = EXAMS.find(e => e.slot !== false && !C.examTotal(sc[e.id]));
-  const root = $('#v-today');
-  root.innerHTML = `
-  ${hero(date, `
-    <span>MCAT wk <b>${task.week}</b></span>
-    <span><b>${toMcat}</b> days to test</span>
-    <span>Goal <b>${s.goalScore}</b></span>
-    ${nextExam ? `<span>Next <b>${esc(nextExam.name)}</b></span>` : ''}`)}
-  ${datebar(date, mcatStatus(date))}
-  <div class="grid two">
-    <div class="card">
-      <h2>Study <span class="right">Wk ${task.week}</span></h2>
-      ${mcatChecks(date, d, task, s)}
-      <hr>
-      <div class="row between">
-        <label class="field"><label>Bedtime last night</label><input type="time" value="${d.bedtime ?? ''}" data-field="bedtime" data-text style="font-size:16px"></label>
-        ${sleepNote(d)}
-      </div>
-    </div>
-    ${blocksCard(date) || `<div class="card"><h2>Schedule</h2><p class="muted small">Nothing on the calendar yet. Build the week on the Plan tab.</p><div style="margin-top:10px"><button class="btn sm" data-go="plan">Open Plan</button></div></div>`}
-    ${streakCard(date, mcatStatus, 'CARS · Anki · P/S · UWorld')}
-  </div>`;
-  paintHero(root);
-}
-
-// ---------- GYM TODAY ----------
-function renderGym() {
   const s = C.settings(), date = ui.date;
   const d = C.dayDoc(date), p = C.phaseInfo(date, s);
   const ws = C.weights(), a7 = C.avg7(date, ws);
@@ -162,7 +126,7 @@ function renderGym() {
   // lift
   const todays = C.sessions().filter(x => x.date === date);
   const next = C.nextDay();
-  const root = $('#v-gym');
+  const root = $('#v-today');
 
   root.innerHTML = `
   ${hero(date, `
@@ -223,6 +187,8 @@ function renderGym() {
         <div class="row" style="margin-top:12px"><button class="btn solid" data-act="openlift" data-day="${next}">Start workout</button></div>`}
     </div>
 
+    ${scheduleCard(date, d)}
+
     ${streakCard(date, gymStatus, 'weigh-in · diet')}
   </div>`;
   paintHero(root);
@@ -242,34 +208,24 @@ const hmToMin = t => { const [h, m] = t.split(':').map(Number); return (h < 12 ?
 
 function blocksCard(date) {
   const b = todaysBlocks(date), ev = todaysEvents(date);
-  if (!b && !ev?.length) return '';
+  if (!b?.length && !ev?.length) return '';
   const clock = t => clk(new Date(t));
   const rows = [...(b || []).map(x => [x.allDay ? 0 : +new Date(x.start), `<div class="plan-ev"><span>${x.allDay ? 'all day' : clock(x.start) + '–' + clock(x.end)}</span><span>${esc(x.label)}</span></div>`]),
     ...(ev || []).map(x => [x.start, `<div class="plan-ev busy"><span>${clock(x.start)}–${clock(x.end)}</span><span>${esc(x.title || 'busy')}</span></div>`])]
     .sort((x, y) => x[0] - y[0]).map(x => x[1]);
-  return `<div class="card"><h2>Schedule <span class="right">from Plan</span></h2>
-    ${rows.length ? rows.join('') : '<p class="muted small">Nothing planned.</p>'}</div>`;
+  return rows.join('');
 }
-
-function mcatChecks(date, d, task, s) {
-  const cars = C.carsLabel(date);
-  const items = {
-    cars: [cars, `<div class="extra" data-stop>
-      <label class="field"><span class="tiny">Qs</span><input type="number" inputmode="numeric" value="${d.carsQ ?? ''}" data-field="carsQ"></label>
-      <label class="field"><span class="tiny">Correct</span><input type="number" inputmode="numeric" value="${d.carsC ?? ''}" data-field="carsC"></label>
-      <label class="field"><span class="tiny">Time m:ss</span><input type="text" inputmode="numeric" placeholder="8:30" value="${d.carsT ? Math.floor(d.carsT / 60) + ':' + String(d.carsT % 60).padStart(2, '0') : ''}" data-field="carsT"></label></div>`],
-    anki: ['All reviews due today', ''],
-    ps: [`${s.psPagesTarget}-7 pages`, `<div class="extra" data-stop><label class="field"><span class="tiny">Pages</span><input type="number" inputmode="numeric" value="${d.psPages ?? ''}" data-field="psPages"></label></div>`],
-    uw: [task.label + (task.exam ? ' · log scores in Progress' : ''), task.exam ? '' : `<div class="extra" data-stop>
-      <label class="field"><span class="tiny">Qs done</span><input type="number" inputmode="numeric" value="${d.uwQ ?? ''}" data-field="uwQ"></label>
-      <label class="field"><span class="tiny">% correct</span><input type="number" inputmode="numeric" value="${d.uwPct ?? ''}" data-field="uwPct"></label></div>`],
-  };
-  const labels = { cars: 'CARS passage', anki: 'Anki', ps: 'Psych/Soc reading', uw: /rest|off|sleep|pray/i.test(task.label) ? 'Scheduled' : task.exam ? 'Practice exam' : 'UWorld / AAMC / review' };
-  return C.MCAT_ITEMS.map(([k]) => `
-    <div class="check ${d[k] ? 'done' : ''}" data-act="toggle" data-k="${k}">
-      <span class="box">${CHECK}</span>
-      <span class="t"><b>${labels[k]}</b><span class="sub">${esc(items[k][0])}</span>${items[k][1]}</span>
-    </div>`).join('');
+// Today's planned blocks and calendar events, plus last night's bedtime (the planner keeps mornings free after a late night).
+function scheduleCard(date, d) {
+  const rows = blocksCard(date);
+  return `<div class="card"><h2>Schedule <span class="right">${rows ? 'from Plan' : ''}</span></h2>
+    ${rows || `<p class="muted small">Nothing on the calendar yet. Plan your lift days on the Plan tab.</p><div style="margin-top:10px"><button class="btn sm" data-go="plan">Open Plan</button></div>`}
+    <hr>
+    <div class="row between">
+      <label class="field"><label>Bedtime last night</label><input type="time" value="${d.bedtime ?? ''}" data-field="bedtime" data-text style="font-size:16px"></label>
+      ${sleepNote(d)}
+    </div>
+  </div>`;
 }
 
 // ---------- LIFT ----------
@@ -531,143 +487,12 @@ function renderBody() {
         <tr class="${pNow.phase === 'reverse' ? 'next' : ''}"><td>Reverse</td><td>to ${C.fmtDate(revEnd, { month: 'short', day: 'numeric' })}</td><td class="num">→${s.phases.reverse.kcal}</td><td class="num">${s.phases.reverse.protein}</td></tr>
         <tr class="${pNow.phase === 'bulk' ? 'next' : ''}"><td>Lean bulk</td><td>to ${C.fmtDate(bulkEnd, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="num">${s.phases.bulk.kcal}</td><td class="num">${s.phases.bulk.protein}</td></tr>
       </table>
-      <p class="small muted" style="margin-top:10px">${s.startWeight} → ${s.cutGoal} lb over ${s.cutWeeks} weeks (${fmt((s.startWeight - s.cutGoal) / s.cutWeeks, 2)} lb/wk). If the deficit collides with a heavy exam block, hold maintenance and extend the cut.</p>
+      <p class="small muted" style="margin-top:10px">${s.startWeight} → ${s.cutGoal} lb over ${s.cutWeeks} weeks (${fmt((s.startWeight - s.cutGoal) / s.cutWeeks, 2)} lb/wk). If sleep or training falls apart, hold maintenance and extend the cut.</p>
     </div>
     <div class="card span2">
       <h2>Diet, last 14 days <span class="right">${logged ? `kcal ${hitK}/${logged} · protein ${hitP}/${logged}` : ''}</span></h2>
       ${kcalPts.length > 1 ? `<div class="grid two"><div><div class="tiny">Calories vs ${pNow.kcal}</div>${chart({ series: [{ pts: kcalPts.map(p => [p[0], pNow.kcal]), cls: 'ln2' }, { pts: kcalPts, dots: 'solid' }], h: 140, xFmt: dayLabel })}</div><div><div class="tiny">Protein vs ${pNow.protein}</div>${chart({ series: [{ pts: protPts.map(p => [p[0], pNow.protein]), cls: 'ln2' }, { pts: protPts, dots: 'solid' }], h: 140, xFmt: dayLabel })}</div></div>` : ''}
       ${diet ? `<div class="scroll-x"><table class="tbl"><tr><th>Day</th><th class="num">kcal</th><th class="num">Protein</th><th></th><th></th></tr>${diet}</table></div>` : '<p class="muted small">Log calories and protein on the Gym Today tab.</p>'}
-    </div>
-  </div>`;
-}
-
-// ---------- MCAT ----------
-function renderMcat() {
-  const s = C.settings(), t = C.today();
-  // week grid pages ‹ › from this week through the test week
-  const thisMon = C.mondayOf(t), lastMon = C.mondayOf(s.mcatDate || t);
-  const mon = C.addDays(thisMon, 7 * ui.mcatWeek);
-  const task = C.mcatTask(t, s), wkNo = C.mcatTask(mon, s).week;
-  let week = '';
-  for (let i = 0; i < 7; i++) {
-    const d = C.addDays(mon, i), x = C.dayDoc(d), tk = C.mcatTask(d, s);
-    week += `<div class="wd ${d === t ? 'today' : ''} ${tk.exam ? 'exam' : ''}">
-      <div class="h"><span>${C.fmtDate(d, { weekday: 'short' })}</span><span>${C.fmtDate(d, { day: 'numeric' })}</span></div>
-      <div>${esc(tk.label)}</div>
-      ${d > '2026-12-13' && d < '2027-01-14' && !tk.exam && !/^(rest|christmas|new year)|\(off\)/i.test(tk.label) ? `<div class="tiny">CARS: ${esc(C.carsLabel(d).replace(/^AAMC (CARS QP:? ?)?/, ''))}</div>` : ''}
-      <div class="marks">${C.MCAT_ITEMS.map(([k, n]) => `<i class="${x[k] ? 'on' : ''}" title="${n}"></i>`).join('')}</div>
-    </div>`;
-  }
-  // consistency: last 28 days, share of the 4 items done
-  let dots = '', done = 0;
-  for (let i = 27; i >= 0; i--) {
-    const d = C.addDays(t, -i), x = C.dayDoc(d);
-    const n = C.MCAT_ITEMS.filter(([k]) => x[k]).length; done += n;
-    dots += `<i class="${n === 4 ? 'full' : n ? 'half' : ''} ${i === 0 ? 'today' : ''}" title="${d}: ${n}/4"></i>`;
-  }
-
-  const sc = C.examScores();
-  const nextExam = EXAMS.find(e => e.slot !== false && !C.examTotal(sc[e.id]));
-  const exRows = EXAMS.map(e => {
-    const x = sc[e.id] || {};
-    const tot = C.examTotal(x);
-    const inp = f => `<input type="number" inputmode="numeric" min="118" max="132" value="${x[f] ?? ''}" data-act="exam" data-id="${e.id}" data-f="${f}">`;
-    return `<tr class="${nextExam?.id === e.id ? 'next' : ''}"><td>${esc(e.name)}</td><td><input type="date" value="${x.date ?? ''}" data-act="exam" data-id="${e.id}" data-f="date"></td>
-      <td class="num">${inp('cp')}</td><td class="num">${inp('cars')}</td><td class="num">${inp('bb')}</td><td class="num">${inp('ps')}</td><td class="num"><b>${tot ?? ''}</b></td></tr>`;
-  }).join('');
-  const scored = EXAMS.filter(e => C.examTotal(sc[e.id]));
-  const exPts = scored.map((e, i) => [i, C.examTotal(sc[e.id]), e.name + ': ' + C.examTotal(sc[e.id])]);
-
-  // CARS log
-  const cars = store.keys('day:').map(k => [k.slice(4), store.get(k)]).filter(([, x]) => x.carsQ && x.carsC != null);
-  const last = cars.slice(-30);
-  const roll = last.map(([d], i) => { const w = last.slice(Math.max(0, i - 6), i + 1); const q = w.reduce((a, [, x]) => a + x.carsQ, 0), c = w.reduce((a, [, x]) => a + x.carsC, 0); return [dayNum(d), c / q * 100]; });
-  const accAll = last.length ? last.reduce((a, [, x]) => a + x.carsC, 0) / last.reduce((a, [, x]) => a + x.carsQ, 0) * 100 : null;
-  const timed = last.filter(([, x]) => x.carsT);
-  const avgT = timed.length ? timed.reduce((a, [, x]) => a + x.carsT, 0) / timed.length : null;
-  const mmss = sec => sec == null ? '—' : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
-  const perQ = timed.length ? timed.reduce((a, [, x]) => a + x.carsT, 0) / timed.reduce((a, [, x]) => a + x.carsQ, 0) : null;
-
-  // question bank (UWorld, QPs, section banks)
-  const uw = store.keys('day:').map(k => [k.slice(4), store.get(k)]).filter(([, x]) => x.uwQ && x.uwPct != null);
-  const uwQ = uw.reduce((a, [, x]) => a + x.uwQ, 0);
-  const uwPct = uwQ ? uw.reduce((a, [, x]) => a + x.uwQ * x.uwPct, 0) / uwQ : null;
-  const uw7 = uw.filter(([d]) => d > C.addDays(t, -7)), uw7Q = uw7.reduce((a, [, x]) => a + x.uwQ, 0);
-  const uw7Pct = uw7Q ? uw7.reduce((a, [, x]) => a + x.uwQ * x.uwPct, 0) / uw7Q : null;
-  const uwRoll = uw.slice(-30).map(([d], i, arr) => { const w = arr.slice(Math.max(0, i - 4), i + 1); const q = w.reduce((a, [, x]) => a + x.uwQ, 0); return [dayNum(d), w.reduce((a, [, x]) => a + x.uwQ * x.uwPct, 0) / q]; });
-
-  // sections
-  const SECS = [['cp', 'Chem/Phys'], ['cars', 'CARS'], ['bb', 'Bio/Biochem'], ['ps', 'Psych/Soc']];
-  const full = scored.map(e => sc[e.id]);
-  const first = full[0], latest = full.at(-1), recent3 = full.slice(-3);
-  const secAvg = k => recent3.length ? recent3.reduce((a, x) => a + x[k], 0) / recent3.length : null;
-  const weakest = recent3.length ? SECS.reduce((a, b) => secAvg(b[0]) < secAvg(a[0]) ? b : a)[0] : null;
-  const goal = s.goalScore || 515;
-  const latestTot = latest ? C.examTotal(latest) : null;
-  const secRows = SECS.map(([k, n]) => `<tr class="${k === weakest ? 'next' : ''}"><td>${n}${k === weakest ? ' <span class="tiny">weakest</span>' : ''}</td><td class="num">${latest ? latest[k] : '—'}</td><td class="num">${recent3.length ? fmt(secAvg(k)) : '—'}</td><td class="num">${full.length ? Math.max(...full.map(x => x[k])) : '—'}</td><td class="num">${first && latest && full.length > 1 ? (latest[k] - first[k] >= 0 ? '+' : '') + (latest[k] - first[k]) : '—'}</td></tr>`).join('');
-
-  // streaks and per-task completion (14 days)
-  const allDone = d => C.MCAT_ITEMS.every(([k]) => C.dayDoc(d)[k]);
-  const mStreak = C.streak(t, allDone);
-  const perTask = C.MCAT_ITEMS.map(([k, n]) => { let c = 0; for (let i = 0; i < 14; i++) c += !!C.dayDoc(C.addDays(t, -i))[k]; return [n, c]; });
-
-  $('#v-mcat').innerHTML = `
-  <div class="grid two">
-    <div class="card span2">
-      <h2>Week ${wkNo} <span class="right">${C.diffDays(s.mcatDate, t)} days to test · ${C.fmtDate(s.mcatDate, { month: 'short', day: 'numeric' })}</span></h2>
-      <div class="datebar">
-        <button class="btn icon ghost" data-act="mweek-prev" aria-label="Previous week">‹</button>
-        <span class="d ${ui.mcatWeek ? 'past' : ''}">${ui.mcatWeek ? '' : 'This week · '}${esc(C.fmtDate(mon, { month: 'short', day: 'numeric' }))} – ${esc(C.fmtDate(C.addDays(mon, 6), { month: 'short', day: 'numeric' }))}</span>
-        <button class="btn icon ghost" data-act="mweek-next" aria-label="Next week" ${mon >= lastMon ? 'disabled' : ''}>›</button>
-        ${ui.mcatWeek ? '<button class="btn sm ghost" data-act="mweek-now">This week</button>' : ''}
-      </div>
-      <div class="week">${week}</div>
-      <p class="tiny" style="margin-top:10px">Marks: CARS · Anki · Psych/Soc · practice block. Exam slots take the next exam you haven't scored.</p>
-    </div>
-    <div class="card span2">
-      <h2>Practice exams <span class="right">${nextExam ? 'Next: ' + esc(nextExam.name) : ''}</span></h2>
-      <div class="scroll-x"><table class="tbl"><tr><th>Exam</th><th>Date</th><th class="num">C/P</th><th class="num">CARS</th><th class="num">B/B</th><th class="num">P/S</th><th class="num">Total</th></tr>${exRows}</table></div>
-      ${exPts.length > 1 ? chart({ series: [{ pts: exPts, dots: 'solid' }], wide: true, h: 160, xTicks: exPts.map(p => p[0]), xFmt: i => (scored[Math.round(i)]?.name || '').replace('AAMC ', ''), yFmt: v => fmt(v, 0) }) : ''}
-    </div>
-    <div class="card">
-      <h2>Score gap <span class="right">goal ${goal}</span></h2>
-      <div class="row" style="gap:24px;align-items:flex-start">
-        <div><div class="big">${latestTot ?? '—'}</div><div class="tiny">latest total</div></div>
-        <div><div class="big">${latestTot ? (goal - latestTot > 0 ? goal - latestTot : '✓') : '—'}</div><div class="tiny">${latestTot && goal - latestTot <= 0 ? 'at goal' : 'points to goal'}</div></div>
-        <div><div class="big">${full.length > 1 ? (latestTot - C.examTotal(first) >= 0 ? '+' : '') + (latestTot - C.examTotal(first)) : '—'}</div><div class="tiny">since diagnostic</div></div>
-      </div>
-      <table class="tbl" style="margin-top:12px"><tr><th>Section</th><th class="num">Latest</th><th class="num">Last 3</th><th class="num">Best</th><th class="num">Δ diag</th></tr>${secRows}</table>
-      <p class="tiny" style="margin-top:8px">Goal needs about ${fmt(goal / 4, 1)} per section. Weakest = lowest average over your last 3 exams.</p>
-    </div>
-    <div class="card">
-      <h2>Question bank <span class="right">${uwQ} Qs logged</span></h2>
-      <div class="row" style="gap:24px;align-items:flex-start">
-        <div><div class="big">${fmt(uwPct, 0)}<small>%</small></div><div class="tiny">all time</div></div>
-        <div><div class="big">${fmt(uw7Pct, 0)}<small>%</small></div><div class="tiny">last 7 days</div></div>
-        <div><div class="big">${uw7Q}</div><div class="tiny">Qs this week</div></div>
-      </div>
-      ${uwRoll.length > 1 ? chart({ series: [{ pts: uwRoll, dots: 'solid' }], h: 130, xFmt: dayLabel, yMin: 0, yMax: 100, yFmt: v => fmt(v, 0) + '%' }) : '<p class="small muted" style="margin-top:10px">Log Qs and % correct on the practice-block task each day.</p>'}
-    </div>
-    <div class="card">
-      <h2>CARS <span class="right">last ${last.length}</span></h2>
-      <div class="row" style="gap:28px">
-        <div><div class="big">${fmt(accAll, 0)}<small>%</small></div><div class="tiny">accuracy</div></div>
-        <div><div class="big">${mmss(avgT)}</div><div class="tiny">avg / passage</div></div>
-        <div><div class="big">${perQ ? Math.round(perQ) + '<small>s</small>' : '—'}</div><div class="tiny">per question</div></div>
-      </div>
-      ${roll.length > 1 ? chart({ series: [{ pts: roll }], h: 130, xFmt: dayLabel, yMin: 0, yMax: 100, yFmt: v => fmt(v, 0) + '%' }) : ''}
-      <div class="tiny">7-passage rolling accuracy</div>
-    </div>
-    <div class="card">
-      <h2>Consistency <span class="right">${Math.round(done / 112 * 100)}% of tasks · 28 days</span></h2>
-      <div class="dots">${dots}</div>
-      <div class="row" style="gap:24px;margin-top:12px;align-items:flex-start">
-        <div><div class="big">${mStreak}</div><div class="tiny">day streak, all 4</div></div>
-        <table class="tbl" style="flex:1;min-width:180px">${perTask.map(([n, c]) => `<tr><td>${n}</td><td class="num">${c}/14</td></tr>`).join('')}</table>
-      </div>
-      <hr>
-      <h2>Key dates</h2>
-      <table class="tbl">${MCAT_KEY_DATES.map(([d, l]) => `<tr class="${d >= t && MCAT_KEY_DATES.find(([x]) => x >= t)?.[0] === d ? 'next' : ''}"><td>${C.fmtDate(d, { month: 'short', day: 'numeric' })}</td><td>${esc(l)}</td><td class="num muted">${C.diffDays(d, t) >= 0 ? C.diffDays(d, t) + 'd' : 'past'}</td></tr>`).join('')}</table>
     </div>
   </div>`;
 }
@@ -697,20 +522,7 @@ function renderSettings() {
     </div>
   </div>
 
-  <h2 class="group-h">MCAT</h2>
-  <div class="grid two">
-    <div class="card">
-      <h2>Test</h2>
-      <div class="grid two">
-        <label class="field"><label>MCAT goal score</label><input type="number" value="${s.goalScore}" data-set="goalScore"></label>
-        <label class="field"><label>MCAT date</label><input type="date" value="${s.mcatDate}" data-set="mcatDate"></label>
-        <label class="field"><label>MCAT week 11 starts</label><input type="date" value="${s.mcatWeek11Start}" data-set="mcatWeek11Start"></label>
-      </div>
-      <p class="tiny" style="margin-top:8px">Study block lengths and calendar rules live on the Plan tab.</p>
-    </div>
-  </div>
-
-  <h2 class="group-h">Gym <small>diet, weight, lifting</small></h2>
+  <h2 class="group-h">Training <small>diet, weight, lifting</small></h2>
   <div class="grid two">
     <div class="card">
       <h2>Cut plan</h2>
@@ -757,15 +569,10 @@ function saveSetting(path, val) {
 }
 
 // ---------- router + events ----------
-const RENDER = { today: renderToday, plan: () => renderPlan($('#v-plan')), mcat: renderMcat, gym: renderGym, lift: renderLift, body: renderBody, settings: renderSettings };
-// Two sections, each with its own tabs. Setup is shared and sits at the end of both.
-const AREAS = {
-  mcat: [['today', 'i-today', 'Today'], ['plan', 'i-plan', 'Plan'], ['mcat', 'i-mcat', 'Progress']],
-  gym: [['gym', 'i-today', 'Today'], ['lift', 'i-lift', 'Lift'], ['body', 'i-body', 'Weight']],
-};
-const areaOf = v => Object.keys(AREAS).find(a => AREAS[a].some(([k]) => k === v));
-const lastView = { mcat: 'today', gym: 'gym' };
-try { Object.assign(lastView, JSON.parse(localStorage.getItem('forge:lastview') || '{}')); } catch {}
+const RENDER = { today: renderToday, lift: renderLift, body: renderBody, plan: () => renderPlan($('#v-plan')), settings: renderSettings };
+const TABS = [['today', 'i-today', 'Today'], ['lift', 'i-lift', 'Lift'], ['body', 'i-body', 'Weight'], ['plan', 'i-plan', 'Plan'], ['settings', 'i-gear', 'Setup']];
+// links saved from the old MCAT / Gym layout
+const OLD_VIEWS = { gym: 'today', mcat: 'today' };
 function render() {
   const a = document.activeElement;
   if (a && a.closest('main') && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== 'checkbox') { ui.pendingRender = true; return; }
@@ -777,17 +584,12 @@ function render() {
   $('#topdate').textContent = C.fmtDate(C.today(), { month: 'short', day: 'numeric' });
 }
 function renderNav() {
-  $('#tabs').innerHTML = [...AREAS[ui.area], ['settings', 'i-gear', 'Setup']].map(([k, ic, label]) =>
+  $('#tabs').innerHTML = TABS.map(([k, ic, label]) =>
     `<button data-go="${k}" class="${k === ui.view ? 'active' : ''}"><svg><use href="#${ic}"/></svg>${label}</button>`).join('');
-  document.querySelectorAll('#area button').forEach(b => b.classList.toggle('active', b.dataset.area === ui.area));
 }
 function go(view) {
+  view = OLD_VIEWS[view] || view;
   ui.view = view;
-  const area = areaOf(view);
-  if (area) {
-    ui.area = area; lastView[area] = view;
-    try { localStorage.setItem('forge:lastview', JSON.stringify(lastView)); localStorage.setItem('forge:area', area); } catch {}
-  }
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'v-' + view));
   renderNav();
   if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
@@ -795,17 +597,9 @@ function go(view) {
   window.scrollTo(0, 0);
 }
 
-function parseMmss(v) {
-  if (!v) return null;
-  const m = String(v).trim().match(/^(\d+)(?::(\d{1,2}))?$/);
-  return m ? (+m[1]) * 60 + (+(m[2] || 0)) : null;
-}
-
 document.addEventListener('click', async e => {
   const nav = e.target.closest('[data-go]');
   if (nav) { go(nav.dataset.go); return; }
-  const area = e.target.closest('[data-area]');
-  if (area) { go(lastView[area.dataset.area] || AREAS[area.dataset.area][0][0]); return; }
   if (e.target.closest('[data-stop]')) return;
   const el = e.target.closest('[data-act]');
   if (!el || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return;
@@ -815,10 +609,6 @@ document.addEventListener('click', async e => {
     case 'day-prev': ui.date = C.addDays(ui.date, -1); render(); break;
     case 'day-next': ui.date = C.addDays(ui.date, 1); render(); break;
     case 'day-today': ui.date = C.today(); render(); break;
-    case 'mweek-prev': ui.mcatWeek--; render(); break;
-    case 'mweek-next': ui.mcatWeek++; render(); break;
-    case 'mweek-now': ui.mcatWeek = 0; render(); break;
-    case 'toggle': { const d = C.dayDoc(date); C.patchDay(date, { [el.dataset.k]: !d[el.dataset.k] }); break; }
     case 'meal': { const m = C.settings().meals[+el.dataset.i], d = C.dayDoc(date); C.patchDay(date, { kcal: (d.kcal || 0) + m.kcal, protein: (d.protein || 0) + m.protein }); toast('+ ' + m.name); break; }
     case 'addfood': { const k = num($('#addk').value) || 0, p = num($('#addp').value) || 0; if (!k && !p) return; const d = C.dayDoc(date); C.patchDay(date, { kcal: (d.kcal || 0) + k, protein: (d.protein || 0) + p }); break; }
     case 'openlift': ui.liftDate = date; ui.liftDay = el.dataset.day; go('lift'); break;
@@ -843,12 +633,7 @@ document.addEventListener('change', e => {
   const date = ui.date;
   if (el.dataset.field) {
     const f = el.dataset.field;
-    const v = f === 'carsT' ? parseMmss(el.value) : 'text' in el.dataset ? (el.value || null) : num(el.value);
-    const patch = { [f]: v };
-    if (f === 'carsQ' || f === 'carsC' || f === 'carsT') { if (v != null) patch.cars = true; }
-    if ((f === 'uwQ' || f === 'uwPct') && v != null) patch.uw = true;
-    if (f === 'psPages' && v != null && v >= C.settings().psPagesTarget) patch.ps = true;
-    C.patchDay(date, patch);
+    C.patchDay(date, { [f]: 'text' in el.dataset ? (el.value || null) : num(el.value) });
   } else if (el.dataset.set) {
     const v = el.type === 'number' ? num(el.value) : el.value;
     if (v != null && v !== '') saveSetting(el.dataset.set, v);
@@ -859,11 +644,6 @@ document.addEventListener('change', e => {
   } else if (el.dataset.exw) {
     const ew = C.exWeights(); const v = num(el.value);
     if (v != null) { ew[el.dataset.exw] = v; store.set('exweights', ew); }
-  } else if (el.dataset.act === 'exam') {
-    const sc = C.examScores(); const x = sc[el.dataset.id] ||= {};
-    x[el.dataset.f] = el.dataset.f === 'date' ? el.value : num(el.value);
-    if (el.dataset.f !== 'date' && !x.date && C.examTotal(x)) x.date = C.today();
-    store.set('exams', sc);
   } else if (el.dataset.act === 'liftdate') {
     if (el.value) { ui.liftDate = el.value; ui.liftDay = null; }
   } else if (el.dataset.act === 'import') {
@@ -882,18 +662,16 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.ma
 
 store.onChange(() => render());
 let rsz; window.addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(render, 200); });
-window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (RENDER[v] && v !== ui.view) go(v); });
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); const w = OLD_VIEWS[v] || v; if (RENDER[w] && (w !== ui.view || w !== v)) go(w); });
 // roll over to the new day if the app stays open past midnight
 let lastDay = C.today();
 setInterval(() => { const t = C.today(); if (t !== lastDay) { if (ui.date === lastDay) ui.date = t; if (ui.liftDate === lastDay) ui.liftDate = t; lastDay = t; render(); } }, 60000);
 
 await store.initSync();
 seedAll();
-// open where you left off: the hash if there is one, otherwise the last section used (MCAT by default)
+// open the view in the link if there is one, otherwise Today
 const start = location.hash.slice(1);
-let startArea = 'mcat';
-try { startArea = AREAS[localStorage.getItem('forge:area')] ? localStorage.getItem('forge:area') : 'mcat'; } catch {}
-ui.area = startArea;
-go(RENDER[start] ? start : AREAS[startArea][0][0]);
+go(RENDER[OLD_VIEWS[start] || start] ? start : 'today');
+try { localStorage.removeItem('forge:area'); localStorage.removeItem('forge:lastview'); } catch {}
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

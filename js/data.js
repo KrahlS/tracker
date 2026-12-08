@@ -1,4 +1,4 @@
-// Static plan data: training program, phase defaults, MCAT schedule, quotes.
+// Static plan data: training program, phase defaults, quotes.
 
 // Exercise: reps = target reps per set, sets = number of sets,
 // start = starting weight in lb (0 = bodyweight / empty machine), inc = progression step.
@@ -48,7 +48,7 @@ const LEGACY_PROGRAM = {
     ],
   },
 };
-// Current program: 3 full-body days a week (since 2026-12-08, MCAT season), e.g. Mon/Wed/Fri.
+// Current program: 3 full-body days a week (since 2026-12-08), e.g. Mon/Wed/Fri.
 // Exercise ids are the same as the old split's, so weights and progression carry over.
 // Each of the four main lifts gets one heavy day a week; about 5 exercises, ~60 min a session.
 export const PROGRAM = {
@@ -104,62 +104,9 @@ export const DEFAULT_SETTINGS = {
     { name: 'Beef bowl', kcal: 868, protein: 46 },
     { name: 'Protein shake', kcal: 772, protein: 98 },
   ],
-  mcatWeek11Start: '2026-10-19',
-  mcatDate: '2027-01-21',
-  psPagesTarget: 6,
-  goalScore: 515,
   theme: 'dark',
 };
 
-// MCAT schedule from the spreadsheet, Mon..Sun. Sunday UWorld added for weeks 13-18; California trip Dec 27-Jan 3 is Anki + CARS only (2026-11-03). Section Bank (600 Qs, 200/section) at 60/day Dec 14-Jan 5, B/B + C/P first then P/S; FL4 Dec 18, FL5 Jan 8, FL6 Jan 11; no science QPs (Scott: redundant). AAMC CARS QPs = 98 passages, done by Jan 13: 3/day Dec 14-26 + 2 on FL4 review (26), 6/day in California (30), 3/day Jan 4-5, 2 on FL review days, 8 each in CARS blocks Jan 6, 7, 10, 13 (2026-11-13); Jan 14-20 light taper, nothing new Jan 18-20 (2026-11-13). Week 10 starts 2026-10-12.
-export const MCAT_FIRST_WEEK = 10;
-export const MCAT_WEEKS = [
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'EXAM', 'Exam review', 'Rest'],
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'EXAM', 'Exam review', 'Rest'],
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'EXAM', 'Exam review', 'Rest'],
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'EXAM', 'Exam review', 'UWorld (60, untimed)'],
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'EXAM', 'Exam review', 'UWorld (60, untimed)'],
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'EXAM', 'Exam review', 'UWorld (60, untimed)'],
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'Thanksgiving', 'Catch-up / lazy', 'Rest', 'UWorld (60, untimed)'],
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'EXAM', 'Exam review', 'UWorld (60, untimed)'],
-  ['UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'UWorld (60, untimed)', 'EXAM', 'Exam review', 'UWorld (60, untimed)'],
-  ['Sec Bank: B/B (Q1-60)', 'Sec Bank: C/P (Q1-60)', 'Sec Bank: B/B (Q61-120)', 'Sec Bank: C/P (Q61-120)', 'EXAM', 'Exam review', 'Rest'],
-  ['Sec Bank: B/B (Q121-180)', 'Sec Bank: C/P (Q121-180)', 'Sec Bank: B/B (Q181-200) + C/P (Q181-200) + P/S (Q1-20)', 'Christmas Eve (off)', 'Christmas (off)', 'Sec Bank: P/S (Q21-80)', 'Rest (travel to California)'],
-  ['California: Anki + CARS QP', 'California: Anki + CARS QP', 'California: Anki + CARS QP', 'California: Anki + CARS QP', "New Year's (off)", 'California: Anki + CARS QP', 'Rest (travel home)'],
-  ['Sec Bank: P/S (Q81-140)', 'Sec Bank: P/S (Q141-200), Section Bank done', 'CARS QP (8 passages)', 'CARS QP (8 passages)', 'EXAM', 'Exam review', 'CARS QP (8 passages)'],
-  ['EXAM', 'Exam review', 'CARS QP (last 8 passages), last new Qs', 'Taper: light review (weak topics, missed Qs)', 'Taper: light review (weak topics, missed Qs)', 'Taper: light review (weak topics, missed Qs)', 'Taper: light review (weak topics, missed Qs)'],
-  ['Taper: skim notes, nothing new', 'Taper: skim notes, nothing new', 'Taper: Anki only, early night', 'MCAT', 'Sleep', 'Rest', 'Rest'],
-];
-// Exams in the order they get taken. Each 'EXAM' slot on the schedule takes the next one not yet scored.
-export const EXAMS = [
-  { id: 'diag', name: 'Diagnostic', slot: false },
-  { id: 'bp1', name: 'BP 1' }, { id: 'bp2', name: 'BP 2' },
-  // BP 3 and 4 dropped from the schedule 2026-11-03 so AAMC FL 1-4 land before the Dec 22 checkpoint. Still loggable.
-  { id: 'bp3', name: 'BP 3 (extra)', slot: false }, { id: 'bp4', name: 'BP 4 (extra)', slot: false },
-  { id: 'aamcs', name: 'AAMC Sample' },
-  { id: 'aamc1', name: 'AAMC FL 1' }, { id: 'aamc2', name: 'AAMC FL 2' }, { id: 'aamc3', name: 'AAMC FL 3' },
-  { id: 'aamc4', name: 'AAMC FL 4' }, { id: 'aamc5', name: 'AAMC FL 5' }, { id: 'aamc6', name: 'AAMC FL 6 (optional)' },
-  { id: 'real', name: 'Real MCAT', slot: false },
-];
-export const SEED_EXAMS = { diag: { date: '2026-07-25', cp: 125, cars: 126, bb: 126, ps: 127 } };
-export const MCAT_KEY_DATES = [
-  ['2026-11-22', '60-day reschedule deadline'],
-  ['2026-12-13', 'Last UWorld day, JW CARS ends'],
-  ['2026-12-14', 'AAMC phase: Section Bank starts (60/day)'],
-  ['2026-12-22', '30-day deadline: keep Jan 21?'],
-  ['2026-12-27', 'California trip: Anki + 6 CARS passages/day'],
-  ['2027-01-04', 'Back home: finish Section Bank P/S'],
-  ['2027-01-06', 'CARS blocks (Jan 6, 7, 10, 13)'],
-  ['2027-01-13', 'CARS QPs done (98 passages)'],
-  ['2027-01-11', 'FL 6 + 10-day deadline (last change)'],
-  ['2027-01-13', 'Last new questions'],
-  ['2027-01-14', 'Light taper week starts'],
-  ['2027-01-18', 'Nothing new from here'],
-  ['2027-01-21', 'MCAT'],
-  ['2027-02-23', 'Scores released'],
-];
-// CARS history from the old sheet: [date, seconds, questions, correct]
-export const SEED_CARS = [["2026-07-22",412,5,5],["2026-07-23",555,5,2],["2026-07-24",516,6,6],["2026-07-25",540,6,4],["2026-07-26",363,5,3],["2026-07-27",501,6,5],["2026-07-28",644,5,4],["2026-08-03",600,6,6],["2026-08-04",640,7,5],["2026-08-05",451,5,5],["2026-08-07",485,5,3],["2026-08-10",570,5,3],["2026-08-12",403,5,4],["2026-08-13",557,6,6],["2026-08-14",655,7,6],["2026-08-15",573,6,5],["2026-08-16",543,7,6],["2026-08-17",338,6,6],["2026-08-18",429,6,5],["2026-08-19",409,6,3],["2026-08-20",398,5,3],["2026-08-26",441,7,6],["2026-08-27",431,6,6],["2026-08-28",355,5,3],["2026-08-29",382,5,3],["2026-08-30",604,6,4],["2026-08-31",516,5,3],["2026-09-03",447,6,5],["2026-09-04",519,7,4],["2026-09-05",518,5,5],["2026-09-07",537,6,6],["2026-09-08",473,5,5]];
 // Old weigh-ins from the sheet, kept as history.
 export const SEED_WEIGHTS = [['2026-09-23', 208.8], ['2026-09-24', 209.0], ['2026-09-25', 207.2], ['2026-09-26', 206.2], ['2026-10-19', 203.8]];
 
